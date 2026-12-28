@@ -12,6 +12,7 @@ import matplotlib.cm as cm
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -48,24 +49,123 @@ CATEGORY = {
     "Grob": ("Militer", "Latih"),
     "KAI": ("Militer", "Latih"),
 }
-CAT_COLOR = {"Sipil": "#0ea5e9", "Militer": "#16a34a"}
+CAT_COLOR = {"Sipil": "#38bdf8", "Militer": "#ffb000"}
+RADAR = "#39ff88"          # warna utama tema radar ATC
+RADAR_DIM = "#1d5c41"
+MODEL_COLORS = ["#39ff88", "#ffb000", "#38bdf8", "#f472b6"]
 
 st.set_page_config(page_title="SkyID — Klasifikasi Pesawat", page_icon="✈️", layout="wide")
 
 st.markdown(
     """
     <style>
-      .hero {padding: 1.4rem 1.6rem; border-radius: 16px; margin-bottom: 1rem;
-             background: linear-gradient(120deg, #0f172a 0%, #1e3a8a 60%, #0ea5e9 100%); color: white;}
-      .hero h1 {margin: 0; font-size: 2.1rem;}
-      .hero p {margin: .3rem 0 0; opacity: .85;}
-      .pred-card {padding: 1rem 1.2rem; border-radius: 14px; border: 1px solid rgba(148,163,184,.35);
-                  background: rgba(14,165,233,.08);}
-      .pred-card .label {font-size: 1.9rem; font-weight: 700;}
-      .pred-card .conf {font-size: 1rem; opacity: .8;}
-      .cat-card {padding: .7rem 1rem; border-radius: 12px; margin: .6rem 0; background: rgba(148,163,184,.10);}
-      .cat-card .cat {font-size: 1.25rem; font-weight: 700;}
-      .cat-card .conf {font-size: .9rem; opacity: .8;}
+    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+    :root { --g:#39ff88; --g-dim:#1aa865; --amber:#ffb000; --cyan:#38bdf8; --bg:#040a08;
+            --panel:rgba(8,22,16,.88); --line:rgba(57,255,136,.20); --txt:#c9f7dd; }
+
+    /* ---------- latar: layar radar + garis grid + scanline ---------- */
+    .stApp {
+      background:
+        radial-gradient(ellipse 80% 60% at 50% -10%, rgba(57,255,136,.10), transparent 60%),
+        linear-gradient(rgba(57,255,136,.035) 1px, transparent 1px) 0 0 / 44px 44px,
+        linear-gradient(90deg, rgba(57,255,136,.035) 1px, transparent 1px) 0 0 / 44px 44px,
+        var(--bg);
+      color: var(--txt);
+    }
+    .stApp::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 999;
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);
+      mix-blend-mode: multiply;
+    }
+    header[data-testid="stHeader"] { background: transparent; }
+    .block-container { padding-top: 1.6rem; max-width: 1280px; }
+
+    /* ---------- tipografi instrumen ---------- */
+    html, body, .stApp, .stMarkdown, p, li, label, input, textarea, [data-testid="stCaptionContainer"] {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace !important;
+    }
+    h1, h2, h3, h4 {
+      font-family: 'Share Tech Mono', monospace !important; color: var(--g) !important;
+      letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 0 10px rgba(57,255,136,.35);
+    }
+    h2::before, h3::before { content: "▍"; color: var(--g); margin-right: .35rem; }
+    a { color: var(--cyan) !important; }
+
+    /* ---------- tab seperti tombol panel kontrol ---------- */
+    [data-baseweb="tab-list"] { gap: .35rem; border-bottom: 1px solid var(--line); }
+    [data-baseweb="tab"] {
+      font-family: 'Share Tech Mono', monospace !important; text-transform: uppercase; letter-spacing: .1em;
+      background: rgba(57,255,136,.04); border: 1px solid var(--line); border-bottom: none;
+      padding: .45rem .9rem !important; color: #7fcfa4 !important;
+    }
+    [data-baseweb="tab"][aria-selected="true"] { color: var(--g) !important; background: rgba(57,255,136,.12);
+      text-shadow: 0 0 8px rgba(57,255,136,.6); }
+    [data-baseweb="tab-highlight"] { background-color: var(--g) !important; box-shadow: 0 0 10px var(--g); }
+
+    /* ---------- panel / kartu ---------- */
+    [data-testid="stMetric"] {
+      background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--g);
+      padding: .7rem .9rem; border-radius: 2px;
+    }
+    [data-testid="stMetricLabel"] p { font-size: .72rem !important; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
+    [data-testid="stMetricValue"] { font-family: 'Share Tech Mono', monospace !important; color: var(--g);
+      text-shadow: 0 0 10px rgba(57,255,136,.45); }
+    [data-testid="stFileUploaderDropzone"] { background: rgba(57,255,136,.05); border: 1px dashed var(--g-dim); border-radius: 2px; }
+    [data-testid="stImage"] img { border: 1px solid var(--line); box-shadow: 0 0 0 4px rgba(57,255,136,.04); }
+    [data-testid="stImageCaption"], [data-testid="caption"] { font-family: 'Share Tech Mono', monospace !important;
+      letter-spacing: .08em; text-transform: uppercase; color: #7fcfa4 !important; }
+    [data-testid="stDataFrame"], [data-testid="stExpander"] { border: 1px solid var(--line); border-radius: 2px; }
+    [data-testid="stAlert"] { border-radius: 2px; font-family: 'IBM Plex Mono', monospace; }
+    .stButton button, .stDownloadButton button {
+      font-family: 'Share Tech Mono', monospace !important; text-transform: uppercase; letter-spacing: .12em;
+      background: transparent !important; border: 1px solid var(--g) !important; color: var(--g) !important; border-radius: 2px;
+    }
+    .stButton button:hover { background: rgba(57,255,136,.15) !important; box-shadow: 0 0 14px rgba(57,255,136,.35); }
+    [data-testid="stSlider"] [role="slider"] { background: var(--g); box-shadow: 0 0 10px var(--g); }
+
+    /* ---------- sidebar = panel kontrol ---------- */
+    section[data-testid="stSidebar"] { background: linear-gradient(180deg, #06140e, #030806);
+      border-right: 1px solid var(--line); }
+    section[data-testid="stSidebar"] h2 { font-size: 1.05rem !important; }
+
+    /* ---------- flight strip (hasil prediksi) ---------- */
+    .strip { display: grid; grid-template-columns: 9px 1.15fr 1.35fr 1.25fr .95fr; margin: .2rem 0 .8rem;
+      border: 1px solid var(--line); background: linear-gradient(90deg, rgba(57,255,136,.10), var(--panel) 45%);
+      font-family: 'Share Tech Mono', monospace; animation: slidein .45s ease-out; }
+    .strip .bar { background: var(--c); box-shadow: 0 0 14px var(--c); }
+    .strip .cell { padding: .6rem .85rem; border-left: 1px dashed var(--line); min-width: 0; }
+    .strip .k { font-size: .66rem; letter-spacing: .16em; opacity: .6; text-transform: uppercase; }
+    .strip .v { font-size: 1.15rem; color: #eafff3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .strip .big { font-size: 2rem; line-height: 1.1; color: var(--g); text-shadow: 0 0 14px rgba(57,255,136,.7); }
+    .strip .sub { font-size: .78rem; opacity: .7; }
+    .meter { height: 7px; background: #0b2a1d; margin-top: .4rem; position: relative; overflow: hidden; }
+    .meter > i { position: absolute; inset: 0 auto 0 0; background: var(--g); box-shadow: 0 0 10px var(--g);
+      animation: fill .9s ease-out; }
+    .st-lock { color: var(--g) !important; } .st-track { color: var(--cyan) !important; }
+    .st-warn { color: var(--amber) !important; animation: blink 1s steps(2, start) infinite; }
+    .strip-head { font-family: 'Share Tech Mono', monospace; font-size: .7rem; letter-spacing: .2em;
+      color: #7fcfa4; display: flex; justify-content: space-between; margin-top: .4rem; }
+    .info-line { font-family: 'IBM Plex Mono', monospace; font-size: .85rem; color: #9fe6bf;
+      border-left: 2px solid var(--line); padding: .2rem .7rem; margin: .3rem 0 .8rem; }
+    .mstrip { display: grid; grid-template-columns: 7px 1.4fr 1.6fr 1.3fr 1.1fr; align-items: center;
+      border: 1px solid var(--line); background: var(--panel); margin: .3rem 0; font-family: 'Share Tech Mono', monospace;
+      animation: slidein .4s ease-out; }
+    .mstrip .bar { align-self: stretch; background: var(--c); box-shadow: 0 0 10px var(--c); }
+    .mstrip .cell { padding: .5rem .8rem; border-left: 1px dashed var(--line); }
+    .mstrip .m { font-size: .8rem; letter-spacing: .12em; color: #7fcfa4; }
+    .mstrip .a { font-size: 1.35rem; color: var(--g); text-shadow: 0 0 10px rgba(57,255,136,.5); }
+    .mstrip .a span, .mstrip .s span { display: block; font-size: .68rem; letter-spacing: .14em; color: #7fcfa4; text-shadow: none; }
+    .mstrip .c { font-size: 1.1rem; color: #eafff3; }
+    .mstrip .s { font-size: .95rem; letter-spacing: .1em; }
+    .board-head { display: grid; grid-template-columns: 7px 1.4fr 1.6fr 1.3fr 1.1fr; font-family: 'Share Tech Mono', monospace;
+      font-size: .66rem; letter-spacing: .18em; color: #5fd99a; opacity: .75; margin-top: .6rem; }
+    .board-head span { padding: 0 .8rem; }
+    @keyframes blink { to { visibility: hidden; } }
+    @keyframes slidein { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+    @keyframes fill { from { width: 0 !important; } }
+    @media (max-width: 760px) {
+      .strip { grid-template-columns: 7px 1fr 1fr; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -199,19 +299,6 @@ def category_probs(prob, class_names):
     return cat, role
 
 
-def show_category(prob, class_names):
-    cat, role = category_probs(prob, class_names)
-    top_cat = max(cat, key=cat.get)
-    top_role = max(role, key=role.get)
-    st.markdown(
-        f'<div class="cat-card" style="border-left:6px solid {CAT_COLOR.get(top_cat, "#64748b")}">'
-        f'<div class="conf">Kategori operasional</div>'
-        f'<div class="cat">{top_cat} · {top_role.split(" · ")[1]}</div>'
-        f'<div class="conf">{" · ".join(f"{k} {v:.1%}" for k, v in sorted(cat.items(), key=lambda t: -t[1]))}</div>'
-        f'</div>', unsafe_allow_html=True)
-    return cat, role
-
-
 def perturb(img, blur=0.0, bright=1.0, fog=0.0, noise=0.0, scale=1.0, seed=0):
     """Simulasi kondisi kamera: jarak jauh, blur, kabut, gelap, noise sensor."""
     from PIL import ImageEnhance, ImageFilter
@@ -246,6 +333,118 @@ ROBUST_TESTS = {
 }
 
 
+def atc_chart(chart, **kw):
+    """Tampilkan grafik Altair dengan tema radar ATC."""
+    mono, head = "IBM Plex Mono, ui-monospace, monospace", "Share Tech Mono, ui-monospace, monospace"
+    styled = (chart.configure(background="transparent", font=mono)
+              .configure_axis(labelColor="#9fe6bf", titleColor="#5fd99a", gridColor="rgba(57,255,136,0.10)",
+                              domainColor="rgba(57,255,136,0.35)", tickColor="rgba(57,255,136,0.35)",
+                              labelFont=mono, titleFont=head)
+              .configure_legend(labelColor="#c9f7dd", titleColor="#5fd99a", labelFont=mono, titleFont=head)
+              .configure_title(color=RADAR, font=head, fontSize=14, anchor="start")
+              .configure_view(stroke=None)
+              .configure_range(category=MODEL_COLORS))
+    st.altair_chart(styled, theme=None, **kw)
+
+
+def flight_strip(label, conf, prob, class_names, source, elapsed=None):
+    """Hasil prediksi dalam bentuk 'flight progress strip' ala menara kontrol."""
+    cat, _ = category_probs(prob, class_names)
+    kat, peran = CATEGORY.get(label, ("Lainnya", "-"))
+    if conf >= 0.8:
+        status, scls = "■ LOCKED", "st-lock"
+    elif conf >= 0.5:
+        status, scls = "◆ TRACKING", "st-track"
+    else:
+        status, scls = "▲ UNCERTAIN", "st-warn"
+    extra = f" · {elapsed:.0f} MS" if elapsed is not None else ""
+    st.markdown(
+        f'<div class="strip-head"><span>FLIGHT STRIP // {source.upper()}</span><span>{status}</span></div>'
+        f'<div class="strip" style="--c:{CAT_COLOR.get(kat, RADAR)}">'
+        f'<div class="bar"></div>'
+        f'<div class="cell"><div class="k">Aircraft</div><div class="big">{label.upper()}</div></div>'
+        f'<div class="cell"><div class="k">Kategori · Peran</div><div class="v">{kat.upper()} · {peran.upper()}</div>'
+        f'<div class="sub">P({kat}) = {cat.get(kat, 0):.1%}</div></div>'
+        f'<div class="cell"><div class="k">Confidence</div><div class="v">{conf:.1%}</div>'
+        f'<div class="meter"><i style="width:{conf * 100:.1f}%"></i></div></div>'
+        f'<div class="cell"><div class="k">Status</div><div class="v {scls}">{status.split(" ")[1]}</div>'
+        f'<div class="sub">{len(class_names)} KELAS{extra}</div></div>'
+        f'</div>', unsafe_allow_html=True)
+
+
+def mini_strip(model_name, label, conf, correct=None, note=""):
+    """Baris ringkas di 'papan radar': satu baris per model."""
+    kat, peran = CATEGORY.get(label, ("Lainnya", "-"))
+    if correct is None:
+        st_txt, scls = ("LOCKED", "st-lock") if conf >= 0.8 else (("TRACKING", "st-track") if conf >= 0.5
+                                                               else ("UNCERTAIN", "st-warn"))
+    else:
+        st_txt, scls = ("✔ BENAR", "st-lock") if correct else ("✖ SALAH", "st-warn")
+    return (f'<div class="mstrip" style="--c:{CAT_COLOR.get(kat, RADAR)}"><div class="bar"></div>'
+            f'<div class="cell m">{model_name.upper()}</div>'
+            f'<div class="cell a">{label.upper()}<span>{kat.upper()} · {peran.upper()}</span></div>'
+            f'<div class="cell c">{conf:.1%}<div class="meter"><i style="width:{conf * 100:.1f}%"></i></div></div>'
+            f'<div class="cell s {scls}">{st_txt}<span>{note}</span></div></div>')
+
+
+def radar_hero(mode, test_acc):
+    """Header: layar radar berputar + panel status dengan jam UTC."""
+    components.html(f"""
+<!DOCTYPE html><html><head>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  html,body{{margin:0;background:transparent;color:#c9f7dd;font-family:'Share Tech Mono',monospace;overflow:hidden}}
+  .wrap{{display:flex;gap:28px;align-items:center;flex-wrap:wrap;padding:6px 4px}}
+  .radar{{position:relative;width:178px;height:178px;border-radius:50%;flex:none;
+    background:
+      radial-gradient(circle, transparent 0 28%, rgba(57,255,136,.35) 28.5% 29%, transparent 29.5% 52%,
+                      rgba(57,255,136,.35) 52.5% 53%, transparent 53.5% 76%, rgba(57,255,136,.35) 76.5% 77%, transparent 77.5%),
+      radial-gradient(circle, #072a1b 0%, #031009 70%);
+    border:1px solid rgba(57,255,136,.6);box-shadow:0 0 30px rgba(57,255,136,.25), inset 0 0 30px rgba(57,255,136,.15)}}
+  .radar:before,.radar:after{{content:"";position:absolute;background:rgba(57,255,136,.35)}}
+  .radar:before{{left:50%;top:0;bottom:0;width:1px}} .radar:after{{top:50%;left:0;right:0;height:1px}}
+  .sweep{{position:absolute;inset:0;border-radius:50%;
+    background:conic-gradient(from 0deg, rgba(57,255,136,.55), rgba(57,255,136,.12) 40deg, transparent 70deg);
+    animation:spin 3.2s linear infinite}}
+  .blip{{position:absolute;width:7px;height:7px;border-radius:50%;background:#39ff88;box-shadow:0 0 10px #39ff88;
+    animation:ping 3.2s ease-out infinite}}
+  .blip.a{{top:30%;left:62%;animation-delay:.25s}}
+  .blip.b{{top:64%;left:30%;animation-delay:1.9s;background:#ffb000;box-shadow:0 0 10px #ffb000}}
+  .blip.c{{top:70%;left:68%;animation-delay:1.1s}}
+  @keyframes spin{{to{{transform:rotate(360deg)}}}}
+  @keyframes ping{{0%{{opacity:1;transform:scale(1.3)}}60%{{opacity:.25;transform:scale(1)}}100%{{opacity:1}}}}
+  .title{{font-size:46px;letter-spacing:.14em;color:#39ff88;text-shadow:0 0 18px rgba(57,255,136,.7);line-height:1}}
+  .sub{{font-size:13px;letter-spacing:.32em;color:#7fcfa4;margin:6px 0 14px}}
+  .grid{{display:grid;grid-template-columns:auto auto;gap:4px 18px;font-size:14px}}
+  .k{{color:#5fd99a;opacity:.8}} .v{{color:#eafff3}} .on{{color:#39ff88}}
+  .dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:#39ff88;box-shadow:0 0 8px #39ff88;
+    margin-right:6px;animation:bl 1.2s steps(2,start) infinite}}
+  @keyframes bl{{to{{visibility:hidden}}}}
+  .tagline{{margin-top:12px;font-size:12px;color:#9fe6bf;opacity:.85;max-width:560px;font-family:monospace}}
+</style></head><body>
+<div class="wrap">
+  <div class="radar"><div class="sweep"></div><div class="blip a"></div><div class="blip b"></div><div class="blip c"></div></div>
+  <div>
+    <div class="title">SKYID</div>
+    <div class="sub">AIR TRAFFIC RECOGNITION SYSTEM</div>
+    <div class="grid">
+      <span class="k">STATUS</span><span class="v on"><span class="dot"></span>ONLINE</span>
+      <span class="k">MODE</span><span class="v">{mode.upper()}</span>
+      <span class="k">MODELS</span><span class="v">CNN · EFFNETV2-B0 · CONVNEXT-T</span>
+      <span class="k">TARGETS</span><span class="v">8 KELAS · SIPIL / MILITER</span>
+      <span class="k">TEST ACC</span><span class="v on">{test_acc}</span>
+      <span class="k">UTC</span><span class="v" id="clk">--:--:--</span>
+    </div>
+    <div class="tagline">Identifikasi otomatis jenis pesawat sipil &amp; militer dari foto, untuk mendukung pemantauan lalu lintas udara.</div>
+  </div>
+</div>
+<script>
+  const c=document.getElementById('clk');
+  function t(){{const d=new Date();c.textContent=d.toISOString().substring(11,19)+'Z';}}
+  t(); setInterval(t,1000);
+</script></body></html>""", height=215)
+
+
 # =====================================================================
 # Sidebar
 # =====================================================================
@@ -253,7 +452,7 @@ meta = load_json("metadata.json")
 metrics = load_json("metrics.json")
 
 with st.sidebar:
-    st.header("⚙️ Pengaturan")
+    st.header("◉ Control Panel")
     choice = st.radio("Model", list(MODEL_LABELS.values()) + [ENSEMBLE], index=3,
                       help="Ensemble = rata-rata probabilitas EfficientNetV2-B0 dan ConvNeXt-Tiny. "
                            "CNN from scratch adalah model baseline.")
@@ -263,11 +462,8 @@ with st.sidebar:
     st.divider()
     st.caption("Dataset: Aircraft Image Dataset (Mendeley Data, CC BY 4.0) · Final Exam ML 2026")
 
-st.markdown(
-    '<div class="hero"><h1>✈️ SkyID</h1>'
-    "<p>Kenali jenis pesawat dari foto: maskapai sipil sampai pesawat militer Indonesia.</p></div>",
-    unsafe_allow_html=True,
-)
+_best = max(metrics, key=lambda r: r["accuracy"]) if metrics else None
+radar_hero(choice, f'{_best["accuracy"]:.2%} ({_best["model"].split(" (")[0]})' if _best else "-")
 
 if meta is None:
     st.error("File `models/metadata.json` tidak ditemukan. Salin isi folder `models/` hasil training ke repo ini.")
@@ -317,20 +513,14 @@ with tab_pred:
         idx = int(prob.argmax())
         label, conf = CLASS_NAMES[idx], float(prob[idx])
 
+        flight_strip(label, conf, prob, CLASS_NAMES, choice, elapsed)
         col_img, col_res = st.columns([1, 1], gap="large")
         with col_img:
             st.image(img, caption="Gambar input", width="stretch")
         with col_res:
-            st.markdown(
-                f'<div class="pred-card"><div class="conf">Prediksi ({choice})</div>'
-                f'<div class="label">{label}</div>'
-                f'<div class="conf">Keyakinan {conf:.1%} · {elapsed:.0f} ms</div></div>',
-                unsafe_allow_html=True,
-            )
             if conf < 0.5:
                 st.warning("Keyakinan rendah. Mungkin foto kurang jelas atau bukan salah satu dari 8 kelas.")
-            st.caption(CLASS_INFO.get(label, ""))
-            show_category(prob, CLASS_NAMES)
+            st.markdown(f'<div class="info-line">{CLASS_INFO.get(label, "")}</div>', unsafe_allow_html=True)
 
             order = np.argsort(prob)[::-1][:top_k]
             chart_df = pd.DataFrame({"Kelas": [CLASS_NAMES[i] for i in order],
@@ -338,10 +528,10 @@ with tab_pred:
             chart = (alt.Chart(chart_df).mark_bar(cornerRadiusEnd=4)
                      .encode(x=alt.X("Probabilitas:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%")),
                              y=alt.Y("Kelas:N", sort="-x", title=None),
-                             color=alt.condition(alt.datum.Kelas == label, alt.value("#0ea5e9"), alt.value("#94a3b8")),
+                             color=alt.condition(alt.datum.Kelas == label, alt.value(RADAR), alt.value(RADAR_DIM)),
                              tooltip=["Kelas", alt.Tooltip("Probabilitas:Q", format=".2%")])
                      .properties(height=40 * len(order) + 20))
-            st.altair_chart(chart, width="stretch")
+            atc_chart(chart, width="stretch")
 
             if choice == ENSEMBLE:
                 rows = [{"Model": MODEL_LABELS[k], "Prediksi": CLASS_NAMES[int(p.argmax())],
@@ -386,37 +576,33 @@ with tab_vs:
             st.image(vs_img, caption="Gambar input", width="stretch")
         with c_sum:
             if n_agree == 1:
-                st.success(f"✅ Semua model sepakat: **{next(iter(top_preds.values()))}**")
+                st.success(f"■ ALL MODELS AGREE — semua model sepakat: **{next(iter(top_preds.values()))}**")
             else:
                 st.warning("⚠️ Model **tidak sepakat**. Foto ini termasuk sulit. Lihat detail tiap model di bawah.")
             cats = {name: max(category_probs(p, CLASS_NAMES)[0].items(), key=lambda t: t[1])[0]
                     for name, p in p_all_named.items()}
             if len(set(cats.values())) == 1:
                 st.caption(f"Kategori menurut semua model: **{next(iter(cats.values()))}**")
-            cols = st.columns(len(p_all_named))
-            for col, (name, p) in zip(cols, p_all_named.items()):
-                i = int(p.argmax())
-                col.metric(name, CLASS_NAMES[i], f"{p[i]:.1%} yakin", delta_color="off")
-
             classes_show = sorted({CLASS_NAMES[i] for p in p_all_named.values()
                                    for i in np.argsort(p)[::-1][:3]}, key=CLASS_NAMES.index)
             vs_df = pd.DataFrame([{"Model": name, "Kelas": c, "Probabilitas": float(p[CLASS_NAMES.index(c)])}
                                   for name, p in p_all_named.items() for c in classes_show])
-            st.altair_chart(
+            atc_chart(
                 alt.Chart(vs_df).mark_bar().encode(
-                    x=alt.X("Kelas:N", title=None, sort=classes_show), xOffset="Model:N",
+                    x=alt.X("Kelas:N", title=None, sort=classes_show, axis=alt.Axis(labelAngle=0)), xOffset="Model:N",
                     y=alt.Y("Probabilitas:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%")),
                     color=alt.Color("Model:N", legend=alt.Legend(orient="bottom", columns=2)),
                     tooltip=["Model", "Kelas", alt.Tooltip("Probabilitas:Q", format=".2%")],
                 ).properties(height=300, title="Probabilitas kelas teratas per model"),
                 width="stretch")
 
-        st.dataframe(pd.DataFrame([{"Model": name, "Prediksi": CLASS_NAMES[int(p.argmax())],
-                                    "Keyakinan": f"{p.max():.1%}",
-                                    "Kandidat ke-2": CLASS_NAMES[int(np.argsort(p)[-2])],
-                                    "Prob. ke-2": f"{np.sort(p)[-2]:.1%}"}
-                                   for name, p in p_all_named.items()]),
-                     hide_index=True, width="stretch")
+        st.subheader("📡 Radar board")
+        st.markdown('<div class="board-head"><span></span><span>MODEL</span><span>AIRCRAFT</span>'
+                    '<span>CONFIDENCE</span><span>STATUS</span></div>', unsafe_allow_html=True)
+        st.markdown("".join(
+            mini_strip(name, CLASS_NAMES[int(p.argmax())], float(p.max()),
+                       note=f"#2 {CLASS_NAMES[int(np.argsort(p)[-2])]} {np.sort(p)[-2]:.0%}")
+            for name, p in p_all_named.items()), unsafe_allow_html=True)
 
         if show_cam:
             st.subheader("🔥 Grad-CAM tiap model")
@@ -473,13 +659,12 @@ with tab_rob:
         ci1.image(rob_img, caption="Foto asli", width="stretch")
         ci2.image(pert, caption="Setelah diberi gangguan", width="stretch")
 
-        rcols = st.columns(len(pert_named))
-        for col, (name, p) in zip(rcols, pert_named.items()):
-            i = int(p.argmax())
-            ok = "✅" if i == ti else "❌"
-            col.metric(f"{ok} {name}", CLASS_NAMES[i],
-                       f"{(p[ti] - base_named[name][ti]) * 100:+.1f} poin prob. '{true_cls}'",
-                       delta_color="normal")
+        st.markdown('<div class="board-head"><span></span><span>MODEL</span><span>AIRCRAFT</span>'
+                    '<span>CONFIDENCE</span><span>STATUS</span></div>', unsafe_allow_html=True)
+        st.markdown("".join(
+            mini_strip(name, CLASS_NAMES[int(p.argmax())], float(p.max()), correct=int(p.argmax()) == ti,
+                       note=f"P({true_cls}) {(p[ti] - base_named[name][ti]) * 100:+.1f} poin")
+            for name, p in pert_named.items()), unsafe_allow_html=True)
 
         st.subheader("📉 Kurva ketahanan")
         test_name = st.selectbox("Jenis gangguan", list(ROBUST_TESTS))
@@ -491,7 +676,7 @@ with tab_rob:
                 named = predict_named(perturb(rob_img, **{param: lv}))
                 for name, p in named.items():
                     rows.append({"Tingkat": n, "Nilai": f"{unit} {lv}", "Model": name,
-                                 "Prob. kelas benar": float(p[ti]), "Benar": int(p.argmax()) == ti,
+                                 "Probabilitas benar": float(p[ti]), "Benar": int(p.argmax()) == ti,
                                  "Tebakan": CLASS_NAMES[int(p.argmax())]})
                 prog.progress((n + 1) / len(levels), text=f"Tingkat {n}/{len(levels) - 1}")
             prog.empty()
@@ -501,12 +686,12 @@ with tab_rob:
         if "rob_curve" in st.session_state:
             tname, tcls, curve = st.session_state["rob_curve"]
             base = alt.Chart(curve).encode(
-                x=alt.X("Tingkat:O", title=f"Tingkat gangguan — {tname}"),
-                y=alt.Y("Prob. kelas benar:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%"),
+                x=alt.X("Tingkat:O", title=f"Tingkat gangguan — {tname}", axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("Probabilitas benar:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%"),
                         title=f"Probabilitas '{tcls}'"),
                 color="Model:N",
-                tooltip=["Model", "Nilai", "Tebakan", alt.Tooltip("Prob. kelas benar:Q", format=".1%")])
-            st.altair_chart(
+                tooltip=["Model", "Nilai", "Tebakan", alt.Tooltip("Probabilitas benar:Q", format=".1%")])
+            atc_chart(
                 (base.mark_line(point=False)
                  + base.mark_point(filled=True, size=90).encode(
                      shape=alt.Shape("Benar:N", scale=alt.Scale(domain=[True, False], range=["circle", "cross"]),
@@ -521,7 +706,7 @@ with tab_rob:
                                 "Benar di": f"{int(g['Benar'].sum())}/{len(g)} tingkat",
                                 "Mulai salah di": "tidak pernah ✅" if first_wrong is None
                                 else f"tingkat {first_wrong} ({g.loc[g['Tingkat'] == first_wrong, 'Nilai'].iloc[0]})",
-                                "Prob. di tingkat terberat": f"{g['Prob. kelas benar'].iloc[-1]:.1%}"})
+                                "Prob. di tingkat terberat": f"{g['Probabilitas benar'].iloc[-1]:.1%}"})
             st.dataframe(pd.DataFrame(summary), hide_index=True, width="stretch")
             st.caption("Lingkaran = tebakan benar, silang = salah. Model yang garisnya turun paling lambat "
                        "adalah yang paling tahan terhadap gangguan tersebut.")
@@ -544,20 +729,19 @@ with tab_cmp:
             "Model": r["model"],
             "Accuracy": r["accuracy"], "Precision": r["precision_macro"],
             "Recall": r["recall_macro"], "F1 (macro)": r["f1_macro"],
-            "Parameter": r.get("params"), "Ukuran (MB)": r.get("size_mb"),
+            "Parameter": f'{r["params"]:,}' if r.get("params") else "–", "Ukuran (MB)": r.get("size_mb"),
         } for r in metrics])
         st.dataframe(table.style.format({
             "Accuracy": "{:.4f}", "Precision": "{:.4f}", "Recall": "{:.4f}", "F1 (macro)": "{:.4f}",
-            "Parameter": lambda v: "-" if pd.isna(v) else f"{int(v):,}",
             "Ukuran (MB)": "{:.1f}",
         }), hide_index=True, width="stretch")
 
         st.subheader("F1-score per kelas")
         f1_df = pd.DataFrame([{"Model": r["model"], "Kelas": c, "F1": v}
                               for r in metrics for c, v in r["f1_per_class"].items()])
-        st.altair_chart(
+        atc_chart(
             alt.Chart(f1_df).mark_bar().encode(
-                x=alt.X("Kelas:N", title=None), xOffset="Model:N",
+                x=alt.X("Kelas:N", title=None, axis=alt.Axis(labelAngle=0)), xOffset="Model:N",
                 y=alt.Y("F1:Q", scale=alt.Scale(domain=[0, 1])), color="Model:N",
                 tooltip=["Model", "Kelas", alt.Tooltip("F1:Q", format=".3f")]).properties(height=320),
             width="stretch")
@@ -567,10 +751,12 @@ with tab_cmp:
         r = next(r for r in metrics if r["model"] == pick)
         cm_df = pd.DataFrame(r["confusion_matrix"], index=CLASS_NAMES, columns=CLASS_NAMES)
         cm_long = cm_df.reset_index(names="Aktual").melt(id_vars="Aktual", var_name="Prediksi", value_name="Jumlah")
-        base = alt.Chart(cm_long).encode(x=alt.X("Prediksi:N", sort=CLASS_NAMES),
+        base = alt.Chart(cm_long).encode(x=alt.X("Prediksi:N", sort=CLASS_NAMES, axis=alt.Axis(labelAngle=0)),
                                          y=alt.Y("Aktual:N", sort=CLASS_NAMES))
-        st.altair_chart((base.mark_rect().encode(color=alt.Color("Jumlah:Q", scale=alt.Scale(scheme="blues")))
-                         + base.mark_text().encode(text="Jumlah:Q")).properties(height=380),
+        atc_chart((base.mark_rect().encode(color=alt.Color("Jumlah:Q", scale=alt.Scale(range=["#051510", RADAR])))
+                         + base.mark_text(font="Share Tech Mono, monospace", fontSize=13).encode(
+                             text="Jumlah:Q",
+                             color=alt.condition(alt.datum.Jumlah > 40, alt.value("#02110a"), alt.value("#c9f7dd")))).properties(height=380),
                         width="stretch")
 
         for title, fname in [("Kurva training CNN from scratch", "history_cnn_scratch.png"),
@@ -594,7 +780,7 @@ with tab_data:
     with c1:
         counts = pd.DataFrame(list(meta["class_counts"].items()), columns=["Kelas", "Jumlah"])
         st.metric("Total gambar", f"{counts['Jumlah'].sum():,}")
-        st.altair_chart(alt.Chart(counts).mark_bar(color="#0ea5e9").encode(
+        atc_chart(alt.Chart(counts).mark_bar(color=RADAR).encode(
             x=alt.X("Kelas:N", sort="-y", title=None), y="Jumlah:Q", tooltip=["Kelas", "Jumlah"]),
             width="stretch")
     with c2:
