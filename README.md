@@ -4,7 +4,7 @@
 
 ### Identifikasi Otomatis Jenis Pesawat Sipil dan Militer untuk Mendukung Pemantauan Lalu Lintas Udara Menggunakan CNN, EfficientNetV2-B0, dan ConvNeXt-Tiny
 
-[![Streamlit App](https://img.shields.io/badge/Streamlit-Live%20Demo-FF4B4B?logo=streamlit&logoColor=white)](https://GANTI-DENGAN-LINK-STREAMLIT.streamlit.app)
+[![Streamlit App](https://img.shields.io/badge/Streamlit-Live%20Demo-FF4B4B?logo=streamlit&logoColor=white)](https://skyid-pesawat.streamlit.app)
 ![Python](https://img.shields.io/badge/Python-3.10%20|%203.12-3776AB?logo=python&logoColor=white)
 ![TensorFlow](https://img.shields.io/badge/TensorFlow-2.16+-FF6F00?logo=tensorflow&logoColor=white)
 ![Keras](https://img.shields.io/badge/Keras-3-D00000?logo=keras&logoColor=white)
@@ -15,7 +15,7 @@
 
 **Final Exam Machine Learning 2026 · Laboratorium Informatika, Universitas Muhammadiyah Malang**
 
-🔗 **Live Demo:** https://GANTI-DENGAN-LINK-STREAMLIT.streamlit.app
+🔗 **Live Demo:** https://skyid-pesawat.streamlit.app
 
 </div>
 
@@ -549,7 +549,7 @@ print(f"Prediksi: {meta['class_names'][idx]} ({prob[idx]:.1%})")
 
 ## 🌐 12. Live Demo
 
-### 🎉 Coba sekarang: **https://GANTI-DENGAN-LINK-STREAMLIT.streamlit.app**
+### 🎉 Coba sekarang: **https://skyid-pesawat.streamlit.app**
 
 - ✅ Prediksi dari upload foto atau kamera
 - ✅ 4 pilihan model, termasuk ensemble
@@ -666,7 +666,7 @@ Kode proyek ini menggunakan lisensi **MIT** (lihat [LICENSE](LICENSE)). Dataset 
 - Tim TensorFlow/Keras dan Streamlit atas tools open-source-nya
 
 ### Tautan
-- 🌐 Live demo: https://GANTI-DENGAN-LINK-STREAMLIT.streamlit.app
+- 🌐 Live demo: https://skyid-pesawat.streamlit.app
 - 💻 Repository: https://github.com/pitobravooo69/skyid-aircraft-classifier
 - 📊 Dataset: https://data.mendeley.com/datasets/mdmczsr5fy
 
