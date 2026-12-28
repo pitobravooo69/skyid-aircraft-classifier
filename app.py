@@ -37,6 +37,19 @@ CLASS_INFO = {
     "Sukhoi": "Pesawat tempur buatan Rusia seperti Su-27 dan Su-30.",
 }
 
+# Kategori operasional tiap kelas (untuk pemantauan lalu lintas udara)
+CATEGORY = {
+    "Airbus": ("Sipil", "Jet penumpang"),
+    "Boeing": ("Sipil", "Jet penumpang"),
+    "ATR": ("Sipil", "Turboprop regional"),
+    "C130": ("Militer", "Angkut"),
+    "F16": ("Militer", "Tempur"),
+    "Sukhoi": ("Militer", "Tempur"),
+    "Grob": ("Militer", "Latih"),
+    "KAI": ("Militer", "Latih"),
+}
+CAT_COLOR = {"Sipil": "#0ea5e9", "Militer": "#16a34a"}
+
 st.set_page_config(page_title="SkyID — Klasifikasi Pesawat", page_icon="✈️", layout="wide")
 
 st.markdown(
@@ -50,6 +63,9 @@ st.markdown(
                   background: rgba(14,165,233,.08);}
       .pred-card .label {font-size: 1.9rem; font-weight: 700;}
       .pred-card .conf {font-size: 1rem; opacity: .8;}
+      .cat-card {padding: .7rem 1rem; border-radius: 12px; margin: .6rem 0; background: rgba(148,163,184,.10);}
+      .cat-card .cat {font-size: 1.25rem; font-weight: 700;}
+      .cat-card .conf {font-size: .9rem; opacity: .8;}
     </style>
     """,
     unsafe_allow_html=True,
@@ -173,6 +189,63 @@ def overlay(img, cam, alpha=0.45):
     return Image.fromarray(np.uint8(np.clip(out, 0, 1) * 255))
 
 
+def category_probs(prob, class_names):
+    """Jumlahkan probabilitas kelas menjadi probabilitas kategori & peran."""
+    cat, role = {}, {}
+    for c, p in zip(class_names, prob):
+        k, r = CATEGORY.get(c, ("Lainnya", "Lainnya"))
+        cat[k] = cat.get(k, 0.0) + float(p)
+        role[f"{k} · {r}"] = role.get(f"{k} · {r}", 0.0) + float(p)
+    return cat, role
+
+
+def show_category(prob, class_names):
+    cat, role = category_probs(prob, class_names)
+    top_cat = max(cat, key=cat.get)
+    top_role = max(role, key=role.get)
+    st.markdown(
+        f'<div class="cat-card" style="border-left:6px solid {CAT_COLOR.get(top_cat, "#64748b")}">'
+        f'<div class="conf">Kategori operasional</div>'
+        f'<div class="cat">{top_cat} · {top_role.split(" · ")[1]}</div>'
+        f'<div class="conf">{" · ".join(f"{k} {v:.1%}" for k, v in sorted(cat.items(), key=lambda t: -t[1]))}</div>'
+        f'</div>', unsafe_allow_html=True)
+    return cat, role
+
+
+def perturb(img, blur=0.0, bright=1.0, fog=0.0, noise=0.0, scale=1.0, seed=0):
+    """Simulasi kondisi kamera: jarak jauh, blur, kabut, gelap, noise sensor."""
+    from PIL import ImageEnhance, ImageFilter
+    out = img.convert("RGB")
+    if scale < 1.0:   # pesawat tampak kecil di tengah langit (jarak jauh)
+        w, h = out.size
+        arr = np.asarray(out)
+        border = np.concatenate([arr[0], arr[-1], arr[:, 0], arr[:, -1]]).mean(0).astype(np.uint8)
+        canvas = Image.new("RGB", (w, h), tuple(int(v) for v in border))
+        small = out.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BILINEAR)
+        canvas.paste(small, ((w - small.width) // 2, (h - small.height) // 2))
+        out = canvas
+    if blur > 0:
+        out = out.filter(ImageFilter.GaussianBlur(blur * max(out.size) / 500))
+    if fog > 0:
+        out = Image.blend(out, Image.new("RGB", out.size, (205, 210, 215)), fog)
+    if bright < 1.0:
+        out = ImageEnhance.Brightness(out).enhance(bright)
+    if noise > 0:
+        arr = np.asarray(out).astype(np.float32)
+        arr += np.random.default_rng(seed).normal(0, noise, arr.shape)
+        out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    return out
+
+
+ROBUST_TESTS = {
+    "Jarak jauh (pesawat makin kecil)": ("scale", [1.0, 0.7, 0.5, 0.35, 0.25, 0.15], "skala"),
+    "Blur (kamera tidak fokus / bergerak)": ("blur", [0, 2, 4, 6, 8, 10], "radius"),
+    "Kabut / hujan": ("fog", [0, 0.2, 0.4, 0.55, 0.7, 0.85], "kepekatan"),
+    "Gelap (sore / malam)": ("bright", [1.0, 0.7, 0.5, 0.35, 0.2, 0.1], "kecerahan"),
+    "Noise sensor (kamera murah / ISO tinggi)": ("noise", [0, 15, 30, 45, 60, 80], "sigma"),
+}
+
+
 # =====================================================================
 # Sidebar
 # =====================================================================
@@ -203,7 +276,20 @@ if meta is None:
 CLASS_NAMES = meta["class_names"]
 IMG_SIZE = meta["img_size"]
 
-tab_pred, tab_cmp, tab_data = st.tabs(["🔍 Prediksi", "📊 Perbandingan Model", "🗂️ Dataset"])
+tab_pred, tab_vs, tab_rob, tab_cmp, tab_data = st.tabs(
+    ["🔍 Prediksi", "⚔️ Bandingkan Model", "🌫️ Uji Ketahanan", "📊 Evaluasi Model", "🗂️ Dataset"])
+
+
+def predict_probs(keys, x):
+    """Probabilitas tiap model (dict key -> array)."""
+    out = {}
+    for k in keys:
+        m = load_model(k)
+        if m is None:
+            st.error(f"File bobot `{k}` tidak ditemukan di folder `models/`.")
+            st.stop()
+        out[k] = m(x, training=False).numpy()[0]
+    return out
 
 # =====================================================================
 # Tab 1: Prediksi
@@ -244,6 +330,7 @@ with tab_pred:
             if conf < 0.5:
                 st.warning("Keyakinan rendah. Mungkin foto kurang jelas atau bukan salah satu dari 8 kelas.")
             st.caption(CLASS_INFO.get(label, ""))
+            show_category(prob, CLASS_NAMES)
 
             order = np.argsort(prob)[::-1][:top_k]
             chart_df = pd.DataFrame({"Kelas": [CLASS_NAMES[i] for i in order],
@@ -276,7 +363,171 @@ with tab_pred:
                        "bukan ke langit atau landasan.")
 
 # =====================================================================
-# Tab 2: Perbandingan model
+# Tab: Bandingkan semua model pada satu foto
+# =====================================================================
+with tab_vs:
+    st.markdown("Upload **satu foto**, lalu lihat bagaimana **ketiga model dan ensemble** menebaknya secara berdampingan.")
+    vs_file = st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key="vs_upload")
+    if vs_file is None:
+        st.info("Coba foto yang sulit, misalnya Airbus vs Boeing, untuk melihat model mana yang paling yakin.")
+    else:
+        vs_img = Image.open(vs_file)
+        x_vs = preprocess(vs_img, IMG_SIZE)
+        all_keys = list(MODEL_LABELS)
+        p_all = predict_probs(all_keys, x_vs)
+        p_all_named = {MODEL_LABELS[k]: p for k, p in p_all.items()}
+        p_all_named[ENSEMBLE] = np.mean([p_all[k] for k in ENSEMBLE_KEYS], axis=0)
+
+        top_preds = {name: CLASS_NAMES[int(p.argmax())] for name, p in p_all_named.items()}
+        n_agree = len(set(top_preds.values()))
+
+        c_img, c_sum = st.columns([1, 2], gap="large")
+        with c_img:
+            st.image(vs_img, caption="Gambar input", width="stretch")
+        with c_sum:
+            if n_agree == 1:
+                st.success(f"✅ Semua model sepakat: **{next(iter(top_preds.values()))}**")
+            else:
+                st.warning("⚠️ Model **tidak sepakat**. Foto ini termasuk sulit. Lihat detail tiap model di bawah.")
+            cats = {name: max(category_probs(p, CLASS_NAMES)[0].items(), key=lambda t: t[1])[0]
+                    for name, p in p_all_named.items()}
+            if len(set(cats.values())) == 1:
+                st.caption(f"Kategori menurut semua model: **{next(iter(cats.values()))}**")
+            cols = st.columns(len(p_all_named))
+            for col, (name, p) in zip(cols, p_all_named.items()):
+                i = int(p.argmax())
+                col.metric(name, CLASS_NAMES[i], f"{p[i]:.1%} yakin", delta_color="off")
+
+            classes_show = sorted({CLASS_NAMES[i] for p in p_all_named.values()
+                                   for i in np.argsort(p)[::-1][:3]}, key=CLASS_NAMES.index)
+            vs_df = pd.DataFrame([{"Model": name, "Kelas": c, "Probabilitas": float(p[CLASS_NAMES.index(c)])}
+                                  for name, p in p_all_named.items() for c in classes_show])
+            st.altair_chart(
+                alt.Chart(vs_df).mark_bar().encode(
+                    x=alt.X("Kelas:N", title=None, sort=classes_show), xOffset="Model:N",
+                    y=alt.Y("Probabilitas:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%")),
+                    color=alt.Color("Model:N", legend=alt.Legend(orient="bottom", columns=2)),
+                    tooltip=["Model", "Kelas", alt.Tooltip("Probabilitas:Q", format=".2%")],
+                ).properties(height=300, title="Probabilitas kelas teratas per model"),
+                width="stretch")
+
+        st.dataframe(pd.DataFrame([{"Model": name, "Prediksi": CLASS_NAMES[int(p.argmax())],
+                                    "Keyakinan": f"{p.max():.1%}",
+                                    "Kandidat ke-2": CLASS_NAMES[int(np.argsort(p)[-2])],
+                                    "Prob. ke-2": f"{np.sort(p)[-2]:.1%}"}
+                                   for name, p in p_all_named.items()]),
+                     hide_index=True, width="stretch")
+
+        if show_cam:
+            st.subheader("🔥 Grad-CAM tiap model")
+            st.caption("Setiap heatmap dihitung untuk kelas yang ditebak model itu sendiri.")
+            cam_cols = st.columns(len(all_keys))
+            for col, k in zip(cam_cols, all_keys):
+                with col:
+                    i = int(p_all[k].argmax())
+                    try:
+                        st.image(overlay(vs_img, grad_cam(load_model(k), x_vs, i)),
+                                 caption=f"{MODEL_LABELS[k]} → {CLASS_NAMES[i]}", width="stretch")
+                    except Exception as e:
+                        st.caption(f"Grad-CAM tidak tersedia: {e}")
+
+# =====================================================================
+# Tab: Uji ketahanan kondisi kamera
+# =====================================================================
+with tab_rob:
+    st.markdown(
+        "Kamera pemantau di bandara tidak selalu menghasilkan foto jernih. Ada pesawat yang jauh, kabut, "
+        "malam hari, dan kamera bergetar. Di tab ini kamu bisa **merusak foto secara sengaja** dan melihat "
+        "**model mana yang tetap benar**.")
+    rob_file = st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key="rob_upload")
+    if rob_file is None:
+        st.info("Upload foto yang jernih dulu, lalu geser slider gangguan di bawah.")
+    else:
+        rob_img = Image.open(rob_file).convert("RGB")
+        rob_img.thumbnail((800, 800))
+        all_keys = list(MODEL_LABELS)
+
+        def predict_named(im):
+            p = predict_probs(all_keys, preprocess(im, IMG_SIZE))
+            named = {MODEL_LABELS[k]: v for k, v in p.items()}
+            named[ENSEMBLE] = np.mean([p[k] for k in ENSEMBLE_KEYS], axis=0)
+            return named
+
+        base_named = predict_named(rob_img)
+        ref_guess = CLASS_NAMES[int(base_named[ENSEMBLE].argmax())]
+        true_cls = st.selectbox("Kelas sebenarnya dari foto ini", CLASS_NAMES, index=CLASS_NAMES.index(ref_guess),
+                                help="Default: tebakan ensemble pada foto asli. Ganti kalau kamu tahu jenis aslinya.")
+        ti = CLASS_NAMES.index(true_cls)
+
+        st.subheader("🎛️ Simulasi manual")
+        s1, s2, s3, s4, s5 = st.columns(5)
+        scale = s1.slider("Jarak (skala)", 0.15, 1.0, 1.0, 0.05, help="1.0 = asli; makin kecil = pesawat makin jauh")
+        blur = s2.slider("Blur", 0.0, 10.0, 0.0, 0.5)
+        fog = s3.slider("Kabut", 0.0, 0.9, 0.0, 0.05)
+        bright = s4.slider("Kecerahan", 0.1, 1.0, 1.0, 0.05, help="1.0 = asli; makin kecil = makin gelap")
+        noise = s5.slider("Noise", 0, 80, 0, 5)
+        pert = perturb(rob_img, blur=blur, bright=bright, fog=fog, noise=noise, scale=scale)
+        pert_named = predict_named(pert)
+
+        ci1, ci2 = st.columns(2)
+        ci1.image(rob_img, caption="Foto asli", width="stretch")
+        ci2.image(pert, caption="Setelah diberi gangguan", width="stretch")
+
+        rcols = st.columns(len(pert_named))
+        for col, (name, p) in zip(rcols, pert_named.items()):
+            i = int(p.argmax())
+            ok = "✅" if i == ti else "❌"
+            col.metric(f"{ok} {name}", CLASS_NAMES[i],
+                       f"{(p[ti] - base_named[name][ti]) * 100:+.1f} poin prob. '{true_cls}'",
+                       delta_color="normal")
+
+        st.subheader("📉 Kurva ketahanan")
+        test_name = st.selectbox("Jenis gangguan", list(ROBUST_TESTS))
+        if st.button("Jalankan uji 6 tingkat", type="primary"):
+            param, levels, unit = ROBUST_TESTS[test_name]
+            rows = []
+            prog = st.progress(0.0, text="Menguji…")
+            for n, lv in enumerate(levels):
+                named = predict_named(perturb(rob_img, **{param: lv}))
+                for name, p in named.items():
+                    rows.append({"Tingkat": n, "Nilai": f"{unit} {lv}", "Model": name,
+                                 "Prob. kelas benar": float(p[ti]), "Benar": int(p.argmax()) == ti,
+                                 "Tebakan": CLASS_NAMES[int(p.argmax())]})
+                prog.progress((n + 1) / len(levels), text=f"Tingkat {n}/{len(levels) - 1}")
+            prog.empty()
+            curve = pd.DataFrame(rows)
+            st.session_state["rob_curve"] = (test_name, true_cls, curve)
+
+        if "rob_curve" in st.session_state:
+            tname, tcls, curve = st.session_state["rob_curve"]
+            base = alt.Chart(curve).encode(
+                x=alt.X("Tingkat:O", title=f"Tingkat gangguan — {tname}"),
+                y=alt.Y("Prob. kelas benar:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%"),
+                        title=f"Probabilitas '{tcls}'"),
+                color="Model:N",
+                tooltip=["Model", "Nilai", "Tebakan", alt.Tooltip("Prob. kelas benar:Q", format=".1%")])
+            st.altair_chart(
+                (base.mark_line(point=False)
+                 + base.mark_point(filled=True, size=90).encode(
+                     shape=alt.Shape("Benar:N", scale=alt.Scale(domain=[True, False], range=["circle", "cross"]),
+                                     legend=alt.Legend(title="Benar?")))
+                 ).properties(height=340), width="stretch")
+            summary = []
+            for name, g in curve.groupby("Model", sort=False):
+                g = g.sort_values("Tingkat")
+                wrong = g[~g["Benar"]]
+                first_wrong = int(wrong["Tingkat"].min()) if len(wrong) else None
+                summary.append({"Model": name,
+                                "Benar di": f"{int(g['Benar'].sum())}/{len(g)} tingkat",
+                                "Mulai salah di": "tidak pernah ✅" if first_wrong is None
+                                else f"tingkat {first_wrong} ({g.loc[g['Tingkat'] == first_wrong, 'Nilai'].iloc[0]})",
+                                "Prob. di tingkat terberat": f"{g['Prob. kelas benar'].iloc[-1]:.1%}"})
+            st.dataframe(pd.DataFrame(summary), hide_index=True, width="stretch")
+            st.caption("Lingkaran = tebakan benar, silang = salah. Model yang garisnya turun paling lambat "
+                       "adalah yang paling tahan terhadap gangguan tersebut.")
+
+# =====================================================================
+# Tab: Evaluasi model (hasil test set)
 # =====================================================================
 with tab_cmp:
     if not metrics:
@@ -349,7 +600,8 @@ with tab_data:
     with c2:
         s = meta["split"]
         st.markdown(f"**Split data** (stratified): train {s['train']:,} · validation {s['val']:,} · test {s['test']:,}")
-        st.dataframe(pd.DataFrame([{"Kelas": k, "Keterangan": v} for k, v in CLASS_INFO.items()
+        st.dataframe(pd.DataFrame([{"Kelas": k, "Kategori": CATEGORY[k][0], "Peran": CATEGORY[k][1],
+                                    "Keterangan": v} for k, v in CLASS_INFO.items()
                                    if k in CLASS_NAMES]), hide_index=True, width="stretch")
     if (ASSET_DIR / "samples.png").exists():
         st.image(str(ASSET_DIR / "samples.png"), caption="Contoh gambar tiap kelas", width="stretch")

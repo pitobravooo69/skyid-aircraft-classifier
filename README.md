@@ -70,6 +70,8 @@ pesawat yang bentuknya sangat mirip, misalnya Airbus A320 vs Boeing 737, atau F-
 - ✅ 3 model deep learning + 1 ensemble, dibandingkan pada test set yang sama (678 gambar)
 - ✅ Akurasi terbaik **98,08%** (F1 macro 0,9815) dari ensemble EfficientNetV2-B0 + ConvNeXt-Tiny
 - ✅ XAI **Grad-CAM** untuk melihat bagian gambar yang menjadi dasar keputusan model
+- ✅ **Kategori operasional Sipil/Militer** beserta perannya (jet penumpang, tempur, angkut, latih)
+- ✅ **Uji ketahanan kondisi kamera**: jarak jauh, blur, kabut, gelap, dan noise, dengan kurva ketahanan tiap model
 - ✅ Dataset diunduh otomatis dari Mendeley Data di dalam notebook, jadi tidak perlu download manual
 - ✅ Bobot model disimpan dalam float16 (lebih kecil dan aman untuk GitHub), lalu arsitekturnya disusun ulang di web app
 - ✅ Deploy gratis di Streamlit Community Cloud
@@ -354,6 +356,38 @@ Garis putus-putus menandai awal tahap fine-tuning.
 > jendela kokpit, ujung sayap (*winglet*), dan posisi roda. Detail ini mudah hilang saat foto diperkecil ke 224×224
 > atau diambil dari jauh.
 
+### 🌫️ Uji ketahanan terhadap kondisi kamera
+
+Kamera pemantau di bandara tidak selalu menghasilkan foto jernih. Untuk mengukurnya, 8 foto contoh (1 per kelas,
+dari `assets/samples.png`) diberi gangguan buatan dalam 6 tingkat, dari tingkat 0 (asli) sampai tingkat 5 (paling berat).
+Angka di tabel adalah **jumlah foto yang masih ditebak benar dari 8 foto** di setiap tingkat:
+
+| Gangguan (tingkat 0 → 5) | ConvNeXt-Tiny | EfficientNetV2-B0 | Ensemble | CNN |
+|---|---|---|---|---|
+| Jarak jauh (skala 1.0 → 0.15) | 8 · 7 · 5 · 4 · 3 · 2 | 7 · 6 · 4 · 2 · 0 · 0 | 8 · 6 · 4 · 2 · 2 · 0 | 7 · 6 · 4 · 0 · 0 · 0 |
+| Blur (radius 0 → 10) | 8 · 8 · 6 · 2 · 2 · 1 | 7 · 7 · 5 · 6 · 3 · 2 | 8 · 7 · 6 · 3 · 3 · 2 | 7 · 6 · 1 · 1 · 1 · 2 |
+| Kabut / hujan (kepekatan 0 → 0.85) | 8 · 8 · 8 · 8 · 8 · 8 | 7 · 7 · 7 · 7 · 7 · 5 | 8 · 8 · 7 · 7 · 7 · 7 | 7 · 6 · 5 · 3 · 1 · 1 |
+| Gelap (kecerahan 1.0 → 0.1) | 8 · 8 · 8 · 8 · 8 · 8 | 7 · 7 · 7 · 6 · 5 · 6 | 8 · 8 · 7 · 7 · 8 · 8 | 7 · 7 · 5 · 4 · 1 · 1 |
+| Noise sensor (sigma 0 → 80) | 8 · 8 · 8 · 7 · 4 · 3 | 7 · 7 · 6 · 5 · 5 · 2 | 8 · 8 · 7 · 6 · 6 · 2 | 7 · 5 · 2 · 1 · 1 · 1 |
+
+**Temuan:**
+- **ConvNeXt-Tiny paling tahan terhadap kabut dan gelap.** Semua 8 foto tetap benar, bahkan di kecerahan 10%.
+  Ini kemungkinan karena LayerNorm dan kernel 7×7 yang lebar membuatnya lebih mengandalkan **bentuk** pesawat
+  daripada warna atau kontras.
+- **Jarak jauh adalah kondisi tersulit untuk semua model.** Saat pesawat hanya 15% dari ukuran foto, model
+  terbaik hanya benar 2 dari 8. Ini batas nyata model klasifikasi biasa, dan menjadi alasan sistem pemantauan
+  nyata perlu deteksi objek (crop pesawat dulu, baru diklasifikasi).
+- **EfficientNetV2-B0 sedikit lebih tahan blur berat** daripada ConvNeXt (tingkat 3: 6 vs 2 foto benar).
+- **Ensemble tidak selalu yang terbaik saat ada gangguan.** Ensemble terbaik di test set normal, tetapi di
+  kondisi kabut atau gelap justru "terseret" oleh EfficientNet yang lebih lemah. Untuk kondisi cuaca buruk,
+  ConvNeXt-Tiny tunggal lebih bisa diandalkan.
+- **CNN from scratch paling rapuh.** Akurasinya turun drastis di semua jenis gangguan, karena tanpa pre-training
+  fitur yang dipelajarinya masih bergantung pada warna dan tekstur permukaan.
+
+> ⚠️ Uji ini hanya memakai 8 foto, sebagian mungkin termasuk data training, jadi hasilnya bersifat **ilustrasi
+> pola**, bukan angka statistik. Uji yang sama bisa dicoba langsung dengan foto apa pun di tab **🌫️ Uji Ketahanan**
+> pada web app.
+
 ### Overfitting?
 
 Pencegahan overfitting dilakukan dengan augmentasi on-the-fly, Dropout, EarlyStopping (`restore_best_weights`),
@@ -381,15 +415,33 @@ dilihat di kurva training pada [bagian 5](#-kurva-training-accuracy--loss).
 - Pilih model: CNN, EfficientNetV2-B0, ConvNeXt-Tiny, atau Ensemble (default)
 - Kartu hasil berisi nama kelas, persentase keyakinan, dan waktu proses
 - Grafik probabilitas **top-k** (3–8 kelas, bisa diatur)
+- **Kategori operasional**: Sipil/Militer beserta peran (jet penumpang, turboprop, tempur, angkut, latih).
+  Probabilitas kelas dijumlahkan per kategori, jadi walaupun model ragu antara F16 dan Sukhoi, ia tetap bisa
+  yakin bahwa itu **pesawat tempur militer**
 - **Peringatan** jika keyakinan < 50% (foto kurang jelas atau bukan salah satu dari 8 kelas)
 - Mode Ensemble menampilkan tabel prediksi masing-masing model
 - Deskripsi singkat tiap jenis pesawat
+
+### ⚔️ Bandingkan Model (satu foto, semua model)
+- Satu foto diprediksi oleh **CNN, EfficientNetV2-B0, ConvNeXt-Tiny, dan Ensemble** sekaligus
+- Indikator **kesepakatan model**: hijau jika semua sepakat, kuning jika berbeda (foto sulit)
+- Grafik batang berkelompok berisi probabilitas kelas teratas per model
+- Tabel prediksi utama dan kandidat ke-2 tiap model
+- Grad-CAM ketiga model berdampingan, masing-masing untuk kelas tebakannya sendiri
+
+### 🌫️ Uji Ketahanan Kondisi Kamera
+- Simulasi 5 kondisi nyata kamera pemantau: **jarak jauh, blur, kabut/hujan, gelap/malam, dan noise sensor**
+- **Slider manual**: foto asli dan foto yang sudah diberi gangguan ditampilkan berdampingan, lalu ditunjukkan
+  apakah prediksi tiap model masih benar (✅/❌) dan berapa perubahan probabilitasnya
+- **Kurva ketahanan otomatis**: satu jenis gangguan diuji di 6 tingkat untuk keempat model sekaligus, lalu
+  ditampilkan grafik probabilitas kelas benar dan tabel "mulai salah di tingkat berapa"
+- Pengguna bisa menentukan kelas sebenarnya dari foto (default: tebakan ensemble pada foto asli)
 
 ### 🔥 Explainable AI: Grad-CAM
 - Heatmap bagian gambar yang paling memengaruhi prediksi
 - Pada mode Ensemble, heatmap ditampilkan untuk kedua model berdampingan
 
-### 📊 Perbandingan Model
+### 📊 Evaluasi Model (hasil test set)
 - Kartu akurasi tiap model dan penanda model terbaik (F1 macro)
 - Tabel accuracy, precision, recall, F1, parameter, dan ukuran
 - Grafik F1-score per kelas (interaktif)
@@ -459,7 +511,9 @@ Buka **http://localhost:8501** di browser.
 1. Sidebar → pilih model (default: Ensemble) dan atur jumlah kelas teratas
 2. Tab "Prediksi" → upload foto pesawat atau pilih "Kamera"
 3. Lihat hasil prediksi, grafik probabilitas, dan heatmap Grad-CAM
-4. Tab "Perbandingan Model" → bandingkan metrik dan confusion matrix
+4. Tab "Bandingkan Model" → lihat tebakan ketiga model + ensemble untuk satu foto
+5. Tab "Uji Ketahanan" → geser slider gangguan, atau klik "Jalankan uji 6 tingkat"
+6. Tab "Evaluasi Model" → bandingkan metrik test set dan confusion matrix
 ```
 
 ### Melatih ulang model
@@ -500,7 +554,10 @@ print(f"Prediksi: {meta['class_names'][idx]} ({prob[idx]:.1%})")
 - ✅ Prediksi dari upload foto atau kamera
 - ✅ 4 pilihan model, termasuk ensemble
 - ✅ Heatmap Grad-CAM
-- ✅ Dashboard perbandingan model
+- ✅ Perbandingan semua model pada satu foto
+- ✅ Uji ketahanan: jarak jauh, blur, kabut, gelap, dan noise
+- ✅ Kategori operasional Sipil/Militer
+- ✅ Dashboard evaluasi model
 
 **Tips:** gunakan foto dengan pesawat terlihat utuh dan cukup besar, misalnya dari situs foto penerbangan atau
 foto sendiri di bandara. App yang lama tidak dibuka akan "tidur". Klik tombol untuk membangunkannya, lalu
@@ -512,7 +569,7 @@ tunggu sekitar 1 menit sampai siap. Prediksi pertama tiap model agak lambat kare
 
 ```
 skyid-aircraft-classifier/
-├── app.py                          # Web app Streamlit (prediksi, Grad-CAM, perbandingan model)
+├── app.py                          # Web app Streamlit (prediksi, bandingkan model, uji ketahanan, Grad-CAM, evaluasi)
 ├── models/
 │   ├── cnn_scratch.weights.npz     # Bobot CNN from scratch (float16)
 │   ├── efficientnetv2b0.weights.npz# Bobot EfficientNetV2-B0 (float16)
@@ -562,11 +619,13 @@ selalu sama. Cara ini juga membuat app tidak bergantung pada versi TensorFlow ya
 1. Menambah data jet sipil (Airbus & Boeing) per seri, misalnya A320 vs 737, supaya model belajar detail pembedanya.
 2. Memakai resolusi input lebih tinggi (mis. 320×320), agar detail hidung, kokpit, dan winglet tidak hilang.
 3. *Test-time augmentation*: memprediksi gambar asli + versi flip, lalu merata-ratakan hasilnya.
+4. Augmentasi cuaca (kabut, gelap, blur) saat training. Uji ketahanan menunjukkan EfficientNetV2-B0 dan CNN
+   masih lemah di kondisi ini.
 
 **Untuk aplikasi nyata**
-4. **Deteksi objek** (mis. YOLO), supaya bisa mengenali beberapa pesawat dalam satu foto atau video CCTV bandara.
-5. Kelas **"bukan pesawat / tidak dikenal"**, supaya foto di luar 8 kelas tidak dipaksa masuk salah satu kelas.
-6. Konversi ke **TensorFlow Lite** (EfficientNetV2-B0) untuk aplikasi mobile.
+5. **Deteksi objek** (mis. YOLO), supaya bisa mengenali beberapa pesawat dalam satu foto atau video CCTV bandara.
+6. Kelas **"bukan pesawat / tidak dikenal"**, supaya foto di luar 8 kelas tidak dipaksa masuk salah satu kelas.
+7. Konversi ke **TensorFlow Lite** (EfficientNetV2-B0) untuk aplikasi mobile.
 
 ---
 
@@ -592,12 +651,11 @@ selalu sama. Cara ini juga membuat app tidak bergantung pada versi TensorFlow ya
 ### Pembuat
 | | |
 |---|---|
-| **Nama** | [Alfito Afghan Nugraha] |
-| **NIM** | [202310370311415] |
-| **Kelas** | [Machine Learning] |
+| **Nama** | Alfito Afghan Nugraha |
+| **NIM** | 202310370311415 |
+| **Kelas** | Machine Learning |
 | **GitHub** | [@pitobravooo69](https://github.com/pitobravooo69) |
 
-Seluruh tahapan dikerjakan sendiri: pengumpulan data, training & evaluasi model, pembuatan web app, deployment, dan dokumentasi.
 
 ### Lisensi
 Kode proyek ini menggunakan lisensi **MIT** (lihat [LICENSE](LICENSE)). Dataset mengikuti lisensi **CC BY 4.0** dari pembuatnya.
