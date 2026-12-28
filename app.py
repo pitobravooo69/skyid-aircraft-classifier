@@ -5,6 +5,7 @@ Model: CNN from scratch, EfficientNetV2-B0, ConvNeXt-Tiny, dan ensemble, dengan 
 """
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import altair as alt
@@ -18,6 +19,7 @@ from PIL import Image
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "models"
 ASSET_DIR = BASE_DIR / "assets"
+EXAMPLE_DIR = ASSET_DIR / "examples"
 
 MODEL_LABELS = {
     "cnn_scratch": "CNN (from scratch)",
@@ -445,6 +447,84 @@ def radar_hero(mode, test_acc):
 </script></body></html>""", height=215)
 
 
+def track_status(conf):
+    if conf >= 0.8:
+        return "LOCKED"
+    return "TRACKING" if conf >= 0.5 else "UNCERTAIN"
+
+
+def target_lock(img, cam, label, conf):
+    """Kotak bracket ala HUD di area yang paling diperhatikan model (dari Grad-CAM)."""
+    from PIL import ImageDraw, ImageFont
+    base = img.convert("RGB")
+    W, H = base.size
+    heat = np.asarray(Image.fromarray(np.uint8(cam * 255)).resize((W, H), Image.BILINEAR)) / 255.0
+    ys, xs = np.where(heat >= 0.5)
+    if len(xs) < 10:
+        return base
+    x0, x1 = np.percentile(xs, [2, 98]); y0, y1 = np.percentile(ys, [2, 98])
+    px, py = 0.05 * W, 0.05 * H
+    x0, y0 = int(max(0, x0 - px)), int(max(0, y0 - py))
+    x1, y1 = int(min(W - 1, x1 + px)), int(min(H - 1, y1 + py))
+
+    # gelapkan area di luar target supaya fokusnya "terkunci"
+    dim = Image.eval(base, lambda v: int(v * 0.55))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rectangle([x0, y0, x1, y1], fill=255)
+    out = Image.composite(base, dim, mask)
+
+    d = ImageDraw.Draw(out)
+    g = (57, 255, 136)
+    lw = max(2, W // 220)
+    L = int(0.22 * min(x1 - x0, y1 - y0))
+    for cx, cy, sx, sy in [(x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)]:
+        d.line([(cx, cy), (cx + sx * L, cy)], fill=g, width=lw)
+        d.line([(cx, cy), (cx, cy + sy * L)], fill=g, width=lw)
+    mx, my, r = (x0 + x1) // 2, (y0 + y1) // 2, max(6, W // 70)
+    d.ellipse([mx - r, my - r, mx + r, my + r], outline=g, width=max(1, lw - 1))
+    d.line([(mx - 2 * r, my), (mx - r, my)], fill=g, width=lw); d.line([(mx + r, my), (mx + 2 * r, my)], fill=g, width=lw)
+    d.line([(mx, my - 2 * r), (mx, my - r)], fill=g, width=lw); d.line([(mx, my + r), (mx, my + 2 * r)], fill=g, width=lw)
+    try:
+        font = ImageFont.load_default(size=max(12, W // 38))
+    except TypeError:
+        font = ImageFont.load_default()
+    text = f" TARGET LOCK · {label.upper()} · {conf:.0%} "
+    tb = d.textbbox((0, 0), text, font=font)
+    tw, th = tb[2] - tb[0], tb[3] - tb[1]
+    tx, ty = x0, y0 - th - 2 * lw - 6
+    if ty < 0:
+        ty = y1 + lw + 4
+    d.rectangle([tx, ty, tx + tw + 8, ty + th + 8], fill=(4, 20, 12), outline=g, width=1)
+    d.text((tx + 4, ty + 2), text, fill=g, font=font)
+    return out
+
+
+def list_examples():
+    return sorted(EXAMPLE_DIR.glob("*.jpg")) if EXAMPLE_DIR.exists() else []
+
+
+def image_input(key, allow_camera=False, hint="Upload foto pesawat (JPG/PNG)."):
+    """Sumber gambar: upload, kamera, atau contoh dataset bawaan. Mengembalikan (gambar, id_sumber)."""
+    examples = list_examples()
+    opts = ["Upload file"] + (["Kamera"] if allow_camera else []) + (["Contoh dataset"] if examples else [])
+    src = st.radio("Sumber gambar", opts, horizontal=True, label_visibility="collapsed", key=f"{key}_src")
+    if src == "Contoh dataset":
+        names = [p.stem for p in examples]
+        thumbs = st.columns(len(examples))
+        for col, p in zip(thumbs, examples):
+            col.image(str(p), caption=p.stem, width="stretch")
+        pick = st.radio("Pilih contoh", names, horizontal=True, key=f"{key}_ex")
+        p = examples[names.index(pick)]
+        st.caption("Foto contoh dari Aircraft Image Dataset (Mendeley Data, CC BY 4.0).")
+        return Image.open(p), f"contoh:{p.stem}"
+    f = (st.camera_input("Ambil foto", key=f"{key}_cam") if src == "Kamera"
+         else st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key=f"{key}_up"))
+    if f is None:
+        st.info(hint)
+        return None, None
+    return Image.open(f), f"{src.lower()}:{getattr(f, 'file_id', None) or f.name}"
+
+
 # =====================================================================
 # Sidebar
 # =====================================================================
@@ -458,6 +538,8 @@ with st.sidebar:
                            "CNN from scratch adalah model baseline.")
     show_cam = st.toggle("Tampilkan Grad-CAM", value=True,
                          help="Heatmap bagian gambar yang paling memengaruhi prediksi.")
+    lock_on = st.toggle("Target lock", value=True,
+                        help="Kotak penanda di area yang paling diperhatikan model (dihitung dari Grad-CAM).")
     top_k = st.slider("Jumlah kelas teratas", 3, 8, 3)
     st.divider()
     st.caption("Dataset: Aircraft Image Dataset (Mendeley Data, CC BY 4.0) · Final Exam ML 2026")
@@ -472,8 +554,11 @@ if meta is None:
 CLASS_NAMES = meta["class_names"]
 IMG_SIZE = meta["img_size"]
 
-tab_pred, tab_vs, tab_rob, tab_cmp, tab_data = st.tabs(
-    ["🔍 Prediksi", "⚔️ Bandingkan Model", "🌫️ Uji Ketahanan", "📊 Evaluasi Model", "🗂️ Dataset"])
+tab_pred, tab_log, tab_vs, tab_rob, tab_cmp, tab_data = st.tabs(
+    ["🔍 Prediksi", "📋 Log Pemantauan", "⚔️ Bandingkan Model", "🌫️ Uji Ketahanan", "📊 Evaluasi Model",
+     "🗂️ Dataset"])
+if "log" not in st.session_state:
+    st.session_state["log"] = []
 
 
 def predict_probs(keys, x):
@@ -491,14 +576,10 @@ def predict_probs(keys, x):
 # Tab 1: Prediksi
 # =====================================================================
 with tab_pred:
-    src = st.radio("Sumber gambar", ["Upload file", "Kamera"], horizontal=True, label_visibility="collapsed")
-    file = (st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"])
-            if src == "Upload file" else st.camera_input("Ambil foto"))
-
-    if file is None:
-        st.info("Upload foto pesawat (JPG/PNG) untuk mulai. Tips: pesawat terlihat utuh dan cukup besar di foto.")
-    else:
-        img = Image.open(file)
+    img, src_id = image_input("pred", allow_camera=True,
+                              hint="Upload foto pesawat (JPG/PNG), ambil dari kamera, atau pilih **Contoh dataset**. "
+                                   "Tips: pesawat terlihat utuh dan cukup besar di foto.")
+    if img is not None:
         keys = ENSEMBLE_KEYS if choice == ENSEMBLE else [k for k, v in MODEL_LABELS.items() if v == choice]
         models = {k: load_model(k) for k in keys}
         if any(m is None for m in models.values()):
@@ -514,9 +595,33 @@ with tab_pred:
         label, conf = CLASS_NAMES[idx], float(prob[idx])
 
         flight_strip(label, conf, prob, CLASS_NAMES, choice, elapsed)
+
+        # log pemantauan (sekali per gambar + model)
+        sig = (src_id, choice)
+        if st.session_state.get("last_sig") != sig:
+            kat, peran = CATEGORY.get(label, ("Lainnya", "-"))
+            st.session_state["log"].append({
+                "Waktu (UTC)": datetime.now(timezone.utc).strftime("%H:%M:%S"),
+                "Sumber": src_id.split(":", 1)[0], "Pesawat": label, "Kategori": kat, "Peran": peran,
+                "Keyakinan": conf, "Status": track_status(conf), "Model": choice})
+            st.session_state["last_sig"] = sig
+
+        cams = {}
+        if show_cam or lock_on:
+            for k, m in models.items():
+                try:
+                    cams[k] = grad_cam(m, x, idx)
+                except Exception as e:  # Grad-CAM gagal tidak boleh menggagalkan prediksi
+                    cams[k] = e
+        lock_key = "convnext_tiny" if "convnext_tiny" in cams else next(iter(cams), None)
+
         col_img, col_res = st.columns([1, 1], gap="large")
         with col_img:
-            st.image(img, caption="Gambar input", width="stretch")
+            if lock_on and lock_key and not isinstance(cams[lock_key], Exception):
+                st.image(target_lock(img, cams[lock_key], label, conf),
+                         caption=f"Target lock · fokus {MODEL_LABELS[lock_key]}", width="stretch")
+            else:
+                st.image(img, caption="Gambar input", width="stretch")
         with col_res:
             if conf < 0.5:
                 st.warning("Keyakinan rendah. Mungkin foto kurang jelas atau bukan salah satu dari 8 kelas.")
@@ -541,27 +646,65 @@ with tab_pred:
         if show_cam:
             st.subheader("🔥 Grad-CAM: bagian yang diperhatikan model")
             cam_cols = st.columns(len(models))
-            for col, (k, m) in zip(cam_cols, models.items()):
+            for col, k in zip(cam_cols, models):
                 with col:
-                    try:
-                        cam = grad_cam(m, x, idx)
-                        st.image(overlay(img, cam), caption=f"{MODEL_LABELS[k]} → kelas '{label}'",
+                    if isinstance(cams.get(k), Exception) or k not in cams:
+                        st.caption(f"Grad-CAM tidak tersedia untuk {MODEL_LABELS[k]}: {cams.get(k)}")
+                    else:
+                        st.image(overlay(img, cams[k]), caption=f"{MODEL_LABELS[k]} → kelas '{label}'",
                                  width="stretch")
-                    except Exception as e:  # Grad-CAM gagal tidak boleh menggagalkan prediksi
-                        st.caption(f"Grad-CAM tidak tersedia untuk {MODEL_LABELS[k]}: {e}")
             st.caption("Merah = area paling berpengaruh. Model yang baik fokus ke badan, ekor, atau mesin pesawat, "
                        "bukan ke langit atau landasan.")
+
+# =====================================================================
+# Tab: Log pemantauan
+# =====================================================================
+with tab_log:
+    log = st.session_state["log"]
+    st.markdown("Setiap prediksi di tab **Prediksi** tercatat di sini, seperti log menara kontrol. "
+                "Log hanya tersimpan selama sesi browser ini.")
+    if not log:
+        st.info("Belum ada pesawat terdeteksi. Lakukan prediksi di tab Prediksi.")
+    else:
+        df_log = pd.DataFrame(log)
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Total terdeteksi", len(df_log))
+        m2.metric("Sipil", int((df_log["Kategori"] == "Sipil").sum()))
+        m3.metric("Militer", int((df_log["Kategori"] == "Militer").sum()))
+        m4.metric("Rata² yakin", f"{df_log['Keyakinan'].mean():.1%}")
+        m5.metric("Uncertain", int((df_log["Status"] == "UNCERTAIN").sum()))
+
+        st.markdown('<div class="board-head"><span></span><span>WAKTU · MODEL</span><span>AIRCRAFT</span>'
+                    '<span>CONFIDENCE</span><span>STATUS</span></div>', unsafe_allow_html=True)
+        st.markdown("".join(
+            mini_strip(f"{r['Waktu (UTC)']}Z · {r['Model'].split(' (')[0]}", r["Pesawat"], r["Keyakinan"],
+                       note=r["Sumber"].upper())
+            for r in reversed(log[-12:])), unsafe_allow_html=True)
+        if len(log) > 12:
+            st.caption(f"Menampilkan 12 entri terbaru dari {len(log)}. Semua entri ada di file CSV.")
+
+        dist = df_log.groupby(["Pesawat", "Kategori"]).size().reset_index(name="Jumlah")
+        atc_chart(alt.Chart(dist).mark_bar().encode(
+            x=alt.X("Jumlah:Q", axis=alt.Axis(tickMinStep=1)), y=alt.Y("Pesawat:N", sort="-x", title=None),
+            color=alt.Color("Kategori:N", scale=alt.Scale(domain=list(CAT_COLOR), range=list(CAT_COLOR.values()))),
+            tooltip=["Pesawat", "Kategori", "Jumlah"]).properties(title="Pesawat terdeteksi", height=220),
+            width="stretch")
+        c1, c2 = st.columns([1, 1])
+        c1.download_button("⬇ Unduh log (CSV)", df_log.to_csv(index=False).encode(),
+                           file_name="log_pemantauan_skyid.csv", mime="text/csv")
+        if c2.button("Hapus log"):
+            st.session_state["log"] = []
+            st.session_state.pop("last_sig", None)
+            st.rerun()
 
 # =====================================================================
 # Tab: Bandingkan semua model pada satu foto
 # =====================================================================
 with tab_vs:
     st.markdown("Upload **satu foto**, lalu lihat bagaimana **ketiga model dan ensemble** menebaknya secara berdampingan.")
-    vs_file = st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key="vs_upload")
-    if vs_file is None:
-        st.info("Coba foto yang sulit, misalnya Airbus vs Boeing, untuk melihat model mana yang paling yakin.")
-    else:
-        vs_img = Image.open(vs_file)
+    vs_img, _ = image_input("vs", hint="Coba foto yang sulit, misalnya Airbus vs Boeing, "
+                                       "untuk melihat model mana yang paling yakin.")
+    if vs_img is not None:
         x_vs = preprocess(vs_img, IMG_SIZE)
         all_keys = list(MODEL_LABELS)
         p_all = predict_probs(all_keys, x_vs)
@@ -625,11 +768,9 @@ with tab_rob:
         "Kamera pemantau di bandara tidak selalu menghasilkan foto jernih. Ada pesawat yang jauh, kabut, "
         "malam hari, dan kamera bergetar. Di tab ini kamu bisa **merusak foto secara sengaja** dan melihat "
         "**model mana yang tetap benar**.")
-    rob_file = st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key="rob_upload")
-    if rob_file is None:
-        st.info("Upload foto yang jernih dulu, lalu geser slider gangguan di bawah.")
-    else:
-        rob_img = Image.open(rob_file).convert("RGB")
+    rob_img, _ = image_input("rob", hint="Pilih foto yang jernih dulu, lalu geser slider gangguan di bawah.")
+    if rob_img is not None:
+        rob_img = rob_img.convert("RGB")
         rob_img.thumbnail((800, 800))
         all_keys = list(MODEL_LABELS)
 

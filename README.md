@@ -71,6 +71,8 @@ pesawat yang bentuknya sangat mirip, misalnya Airbus A320 vs Boeing 737, atau F-
 - ✅ Akurasi terbaik **98,08%** (F1 macro 0,9815) dari ensemble EfficientNetV2-B0 + ConvNeXt-Tiny
 - ✅ XAI **Grad-CAM** untuk melihat bagian gambar yang menjadi dasar keputusan model
 - ✅ **Kategori operasional Sipil/Militer** beserta perannya (jet penumpang, tempur, angkut, latih)
+- ✅ **Target lock**: kotak penanda ala HUD di area yang paling diperhatikan model, dihitung dari Grad-CAM
+- ✅ **Log pemantauan** seperti menara kontrol, plus galeri contoh dataset yang bisa langsung dicoba tanpa upload
 - ✅ **Uji ketahanan kondisi kamera**: jarak jauh, blur, kabut, gelap, dan noise, dengan kurva ketahanan tiap model
 - ✅ Dataset diunduh otomatis dari Mendeley Data di dalam notebook, jadi tidak perlu download manual
 - ✅ Bobot model disimpan dalam float16 (lebih kecil dan aman untuk GitHub), lalu arsitekturnya disusun ulang di web app
@@ -411,7 +413,10 @@ dilihat di kurva training pada [bagian 5](#-kurva-training-accuracy--loss).
 ## 🎨 9. Fitur Web App
 
 ### 🔍 Prediksi
-- Upload foto (JPG, PNG, BMP, WEBP) atau **ambil foto langsung dari kamera**
+- Upload foto (JPG, PNG, BMP, WEBP), **ambil foto langsung dari kamera**, atau pilih dari **8 foto contoh
+  dataset** bawaan (berguna saat demo, tanpa perlu mencari foto)
+- **Target lock**: dari heatmap Grad-CAM ConvNeXt-Tiny dibuat kotak bracket ala HUD di area yang paling
+  diperhatikan model, dengan label `TARGET LOCK · KELAS · KEYAKINAN`. Area di luar target digelapkan
 - Pilih model: CNN, EfficientNetV2-B0, ConvNeXt-Tiny, atau Ensemble (default)
 - Kartu hasil berisi nama kelas, persentase keyakinan, dan waktu proses
 - Grafik probabilitas **top-k** (3–8 kelas, bisa diatur)
@@ -421,6 +426,12 @@ dilihat di kurva training pada [bagian 5](#-kurva-training-accuracy--loss).
 - **Peringatan** jika keyakinan < 50% (foto kurang jelas atau bukan salah satu dari 8 kelas)
 - Mode Ensemble menampilkan tabel prediksi masing-masing model
 - Deskripsi singkat tiap jenis pesawat
+
+### 📋 Log Pemantauan
+- Setiap prediksi tercatat seperti log menara kontrol: waktu UTC, jenis pesawat, kategori dan peran,
+  keyakinan, status (LOCKED/TRACKING/UNCERTAIN), dan model
+- Ringkasan jumlah pesawat **sipil vs militer**, rata-rata keyakinan, dan jumlah prediksi yang tidak yakin
+- Grafik pesawat terdeteksi per kategori, **unduh log sebagai CSV**, dan tombol hapus log
 
 ### ⚔️ Bandingkan Model (satu foto, semua model)
 - Satu foto diprediksi oleh **CNN, EfficientNetV2-B0, ConvNeXt-Tiny, dan Ensemble** sekaligus
@@ -509,8 +520,9 @@ Buka **http://localhost:8501** di browser.
 ### Langkah di aplikasi
 ```
 1. Sidebar → pilih model (default: Ensemble) dan atur jumlah kelas teratas
-2. Tab "Prediksi" → upload foto pesawat atau pilih "Kamera"
-3. Lihat hasil prediksi, grafik probabilitas, dan heatmap Grad-CAM
+2. Tab "Prediksi" → upload foto, pilih "Kamera", atau pilih "Contoh dataset"
+3. Lihat flight strip, target lock, grafik probabilitas, dan heatmap Grad-CAM
+   → semua prediksi tercatat di tab "Log Pemantauan"
 4. Tab "Bandingkan Model" → lihat tebakan ketiga model + ensemble untuk satu foto
 5. Tab "Uji Ketahanan" → geser slider gangguan, atau klik "Jalankan uji 6 tingkat"
 6. Tab "Evaluasi Model" → bandingkan metrik test set dan confusion matrix
@@ -557,6 +569,7 @@ print(f"Prediksi: {meta['class_names'][idx]} ({prob[idx]:.1%})")
 - ✅ Perbandingan semua model pada satu foto
 - ✅ Uji ketahanan: jarak jauh, blur, kabut, gelap, dan noise
 - ✅ Kategori operasional Sipil/Militer
+- ✅ Target lock + log pemantauan + galeri contoh dataset
 - ✅ Dashboard evaluasi model
 
 **Tips:** gunakan foto dengan pesawat terlihat utuh dan cukup besar, misalnya dari situs foto penerbangan atau
@@ -576,7 +589,9 @@ skyid-aircraft-classifier/
 │   ├── convnext_tiny.weights.npz   # Bobot ConvNeXt-Tiny (float16)
 │   ├── metadata.json               # Nama kelas, ukuran input, split, jumlah data
 │   └── metrics.json                # Hasil evaluasi test set (dibaca oleh web app)
+├── .streamlit/config.toml          # Tema gelap radar ATC
 ├── assets/                         # Grafik hasil training & evaluasi
+│   ├── examples/                   # 8 foto contoh (1 per kelas) untuk galeri di web app
 │   ├── class_distribution.png
 │   ├── samples.png
 │   ├── history_cnn_scratch.png
