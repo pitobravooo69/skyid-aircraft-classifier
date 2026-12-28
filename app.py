@@ -294,12 +294,11 @@ with tab_cmp:
             "Accuracy": r["accuracy"], "Precision": r["precision_macro"],
             "Recall": r["recall_macro"], "F1 (macro)": r["f1_macro"],
             "Parameter": r.get("params"), "Ukuran (MB)": r.get("size_mb"),
-            "ms/gambar (GPU)": r.get("ms_per_image_gpu"),
         } for r in metrics])
         st.dataframe(table.style.format({
             "Accuracy": "{:.4f}", "Precision": "{:.4f}", "Recall": "{:.4f}", "F1 (macro)": "{:.4f}",
             "Parameter": lambda v: "-" if pd.isna(v) else f"{int(v):,}",
-            "Ukuran (MB)": "{:.1f}", "ms/gambar (GPU)": lambda v: "-" if pd.isna(v) else f"{v:.1f}",
+            "Ukuran (MB)": "{:.1f}",
         }), hide_index=True, width="stretch")
 
         st.subheader("F1-score per kelas")
