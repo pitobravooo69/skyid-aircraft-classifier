@@ -1,0 +1,12 @@
+streamlit>=1.50
+numpy
+pandas
+pillow
+matplotlib
+altair
+# TensorFlow: versi CPU untuk server (Streamlit Cloud = Linux)
+tensorflow-cpu>=2.16; sys_platform == "linux"
+# Mac Intel: 2.16.2 adalah versi terakhir yang tersedia untuk x86_64
+tensorflow==2.16.2; sys_platform == "darwin" and platform_machine == "x86_64"
+tensorflow>=2.16; sys_platform == "darwin" and platform_machine == "arm64"
+tensorflow>=2.16; sys_platform == "win32"

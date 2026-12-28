@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.pdm-python
+.DS_Store
+*.keras
+data/
+hasil_training*.zip
+.ipynb_checkpoints/

@@ -1,0 +1,30 @@
+{
+  "class_names": [
+    "ATR",
+    "Airbus",
+    "Boeing",
+    "C130",
+    "F16",
+    "Grob",
+    "KAI",
+    "Sukhoi"
+  ],
+  "img_size": 224,
+  "split": {
+    "train": 3164,
+    "val": 678,
+    "test": 678
+  },
+  "class_counts": {
+    "ATR": 592,
+    "Airbus": 586,
+    "Boeing": 612,
+    "C130": 600,
+    "F16": 510,
+    "Grob": 527,
+    "KAI": 509,
+    "Sukhoi": 584
+  },
+  "tensorflow_version": "2.22.0",
+  "keras_version": "3.15.1"
+}

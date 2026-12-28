@@ -1,0 +1,25 @@
+[project]
+name = "skyid-aircraft-classifier"
+version = "0.1.0"
+description = "Klasifikasi jenis pesawat (8 kelas) dengan EfficientNetV2-B0 & ConvNeXt-Tiny + Streamlit"
+requires-python = ">=3.10,<3.13"
+readme = "README.md"
+license = { text = "MIT" }
+dependencies = [
+    "streamlit>=1.50",
+    "numpy",
+    "pandas",
+    "pillow",
+    "matplotlib",
+    "altair",
+    "tensorflow-cpu>=2.16; sys_platform == 'linux'",
+    "tensorflow==2.16.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "tensorflow>=2.16; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "tensorflow>=2.16; sys_platform == 'win32'",
+]
+
+[tool.pdm]
+distribution = false
+
+[tool.pdm.scripts]
+start = "streamlit run app.py"
