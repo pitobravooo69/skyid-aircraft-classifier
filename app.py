@@ -3,6 +3,8 @@
 Final Exam Machine Learning 2026.
 Model: CNN from scratch, EfficientNetV2-B0, ConvNeXt-Tiny, dan ensemble, dengan Grad-CAM.
 """
+import base64
+import io
 import json
 import time
 from datetime import datetime, timezone
@@ -14,7 +16,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from PIL import Image
+from PIL import Image, ImageOps
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "models"
@@ -51,16 +53,11 @@ CATEGORY = {
     "Grob": ("Militer", "Latih"),
     "KAI": ("Militer", "Latih"),
 }
-CAT_COLOR = {"Sipil": "#2323ff", "Militer": "#ff6b2c"}
-RADAR = "#2323ff"          # warna utama: biru elektrik
-RADAR_DIM = "#c9cdf0"
-MODEL_COLORS = ["#2323ff", "#ff6b2c", "#8b5cf6", "#ec4899"]
 
 st.set_page_config(page_title="SkyID — Klasifikasi Pesawat", page_icon="✈️", layout="wide",
                    initial_sidebar_state="collapsed")
 
-st.markdown(
-    """
+BASE_CSS =     """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
     :root { --blue:#2323ff; --blue2:#5b5bff; --ink:#0f1b3d; --mut:#6b7392; --soft:#f3f4fb; --line:#e6e8f3;
@@ -71,7 +68,8 @@ st.markdown(
         radial-gradient(ellipse 45% 35% at 92% 0%, rgba(139,92,246,.10), transparent 70%),
         radial-gradient(ellipse 40% 30% at 0% 30%, rgba(255,138,44,.08), transparent 70%), #ffffff; color: var(--ink); }
     header[data-testid="stHeader"] { background: transparent; }
-    .block-container { padding-top: 1.2rem; max-width: 1320px; }
+    .block-container { padding-top: 3.6rem; max-width: 1320px; }
+    header[data-testid="stHeader"] { pointer-events:none; } header[data-testid="stHeader"] [data-testid="stToolbar"] { pointer-events:auto; }
 
     html, body, .stApp, .stMarkdown, p, li, label, input, textarea, h1, h2, h3, h4,
     [data-testid="stCaptionContainer"] { font-family: var(--sans) !important; }
@@ -215,10 +213,364 @@ st.markdown(
     @keyframes stamp { 0% { opacity:0; transform: rotate(-13deg) scale(2.6); } 70% { opacity:.95; } 100% { opacity:.85; transform: rotate(-13deg) scale(1); } }
     .bp-meter i { animation: fill 1.2s ease-out 1s both; }
     @media (max-width: 860px) { .stamp { top:auto; bottom:90px; right:16px; } }
+
+    /* ---------- layar loading pertama ---------- */
+    .boot { position:fixed; inset:0; z-index:1000000; background:#f7f8fd; display:flex; align-items:center; justify-content:center;
+      animation: bootout .7s ease 2.6s forwards; }
+    .boot-in { text-align:center; }
+    .boot svg { width:170px; height:170px; overflow:visible; }
+    .boot .orbit { transform-origin: 85px 85px; animation: orbit 1.6s linear infinite; }
+    .boot .track { stroke-dasharray: 4 7; animation: dashrun 1.2s linear infinite; }
+    .boot b { display:block; font-size:2rem; font-weight:800; color:#0f1b3d; margin-top:.4rem; letter-spacing:-.02em; }
+    .boot span { color:#6b7392; font-size:.9rem; }
+    .boot-bar { width:240px; height:6px; border-radius:6px; background:#e6e8f3; margin:1rem auto 0; overflow:hidden; }
+    .boot-bar i { display:block; height:100%; width:0; background: var(--grad); animation: bootbar 2.4s cubic-bezier(.4,0,.2,1) forwards; }
+    .boot .msg { display:block; height:1.3em; overflow:hidden; margin-top:.5rem; }
+    .boot .msg em { display:block; font-style:normal; animation: msgs 2.4s steps(1) forwards; }
+    @keyframes bootout { to { opacity:0; visibility:hidden; } }
+    @keyframes bootbar { to { width:100%; } }
+    @keyframes orbit { to { transform: rotate(360deg); } }
+    @keyframes dashrun { to { stroke-dashoffset: -22; } }
+    @keyframes msgs { 0% { transform:translateY(0); } 33% { transform:translateY(-1.3em); } 66% { transform:translateY(-2.6em); } }
+
+    /* ---------- transisi saat ganti tema: pesawat menyapu layar ---------- */
+    .swoop { position:fixed; inset:0; pointer-events:none; z-index:999990; overflow:hidden; animation: swoopout 1.35s linear forwards; }
+    @keyframes swoopout { 0%,92% { opacity:1; } 100% { opacity:0; visibility:hidden; } }
+    [data-testid="stElementContainer"]:has(.boot), [data-testid="stElementContainer"]:has(.swoop),
+    [data-testid="stElementContainer"]:has(.flying), [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style) { position:absolute !important; height:0 !important; margin:0 !important; }
+    .swoop .band { position:absolute; top:-30%; left:-170%; width:150%; height:160%; transform: skewX(-16deg);
+      background: linear-gradient(90deg, transparent 0%, rgba(35,35,255,.35) 18%, #2323ff 40%, #2323ff 60%, rgba(35,35,255,.35) 82%, transparent 100%);
+      animation: band 1.25s cubic-bezier(.65,0,.35,1) forwards; }
+    .swoop .pl { position:absolute; top:42%; left:-12%; font-size:84px; line-height:1; color:#fff; filter: drop-shadow(0 18px 24px rgba(15,27,61,.35));
+      animation: plfly 1.25s cubic-bezier(.65,0,.35,1) forwards; }
+    .swoop .pl::after { content:""; position:absolute; right:100%; top:52%; width:420px; height:4px; border-radius:4px;
+      background: linear-gradient(270deg, rgba(255,255,255,.9), transparent); }
+    .swoop .nm { position:absolute; top:58%; left:0; right:0; text-align:center; font-weight:800; font-size:1.1rem; letter-spacing:.4em;
+      color:#fff; text-transform:uppercase; opacity:0; animation: nmflash 1.25s ease forwards; }
+    @keyframes band { to { left:130%; } }
+    @keyframes plfly { 0% { left:-12%; top:52%; transform: rotate(8deg); } 100% { left:112%; top:34%; transform: rotate(-6deg); } }
+    @keyframes nmflash { 0%,30% { opacity:0; } 45%,60% { opacity:1; } 80%,100% { opacity:0; } }
+
+    /* ---------- indikator memproses (buffering) ---------- */
+    .flying { position:fixed; right:24px; bottom:24px; z-index:99999; display:none; align-items:center; gap:.7rem;
+      background:#fff; border:1px solid #e6e8f3; border-radius:40px; padding:.45rem 1.1rem .45rem .5rem;
+      box-shadow: 0 18px 40px rgba(15,27,61,.18); font-weight:600; font-size:.85rem; color:#0f1b3d; }
+    .flying svg { width:38px; height:38px; }
+    .flying .orbit { transform-origin: 19px 19px; animation: orbit 1.1s linear infinite; }
+    body:has(.stApp[data-test-script-state="running"]) .flying { display:flex; animation: rise .3s ease .35s both; }
+
+    /* ---------- bagian bawah menyatu dengan header ---------- */
+    [data-testid="stTabs"] [role="tablist"] { background:#fff; border:1px solid #e6e8f3; border-radius:18px; padding:6px; gap:4px;
+      box-shadow: 0 16px 36px rgba(35,35,255,.08); overflow-x:auto; }
+    [data-testid="stTab"] { border-radius:12px !important; padding:.55rem 1.05rem !important; transition: background .2s, transform .2s; }
+    [data-testid="stTab"]:hover { background:#f3f4fb; transform: translateY(-1px); }
+    [data-testid="stTab"][aria-selected="true"] { background:#eef0ff !important; }
+    [data-testid="stTab"][aria-selected="true"] p { font-weight:700; }
+    [data-testid="stTabs"] [role="tabpanel"] { position:relative; margin-top:1rem; padding: 2.4rem 2rem 1.6rem; border-radius:28px;
+      border:1px solid #e6e8f3; overflow:hidden;
+      background: radial-gradient(circle at 1px 1px, rgba(35,35,255,.07) 1px, transparent 1.5px) 0 0/22px 22px,
+                  linear-gradient(180deg, #f6f7ff 0%, #ffffff 60%); }
+    [data-testid="stTabs"] [role="tabpanel"]::before { content:"✈"; position:absolute; top:10px; left:-40px; font-size:22px; color:#2323ff;
+      animation: tabfly 1.1s cubic-bezier(.4,0,.2,1) .05s forwards; z-index:2; }
+    [data-testid="stTabs"] [role="tabpanel"]::after { content:""; position:absolute; top:24px; left:0; height:0; width:0;
+      border-top:2px dashed rgba(35,35,255,.35); animation: tabtrail 1.1s cubic-bezier(.4,0,.2,1) .05s forwards; }
+    @keyframes tabfly { 0% { left:-40px; opacity:1; } 85% { opacity:1; } 100% { left:calc(100% + 10px); opacity:0; } }
+    @keyframes tabtrail { 0% { width:0; opacity:1; } 80% { width:100%; opacity:.8; } 100% { width:100%; opacity:0; } }
+
+    [data-testid="stRadioOption"] { background:#fff; border:1px solid #e6e8f3; border-radius:12px; padding:.4rem .85rem !important;
+      margin-right:.35rem; transition: transform .2s, border-color .2s, box-shadow .2s; }
+    [data-testid="stRadioOption"]:hover { transform: translateY(-2px); border-color:#b9bdf7; box-shadow: 0 8px 18px rgba(35,35,255,.10); }
+    [data-testid="stRadioOption"][data-selected="true"] { border-color:#2323ff; background:#eef0ff; }
+    [data-testid="stRadioOption"][data-selected="true"] p { font-weight:600; }
+
+    [data-testid="stHeadingWithActionElements"] h3::before, [data-testid="stHeadingWithActionElements"] h2::before {
+      content:"✈"; display:inline-block; color:#2323ff; font-size:.8em; margin-right:.55rem; transform: rotate(-18deg); }
+    [data-testid="stHeaderActionElements"] { display:none; }
+    [data-testid="stImageCaption"] { display:inline-block; background:#fff; border:1px solid #e6e8f3; border-radius:20px; padding:.1rem .7rem; margin-top:.35rem; }
+
+    /* ---------- langkah pemakaian (rute) ---------- */
+    .route { display:grid; grid-template-columns: auto 1fr auto 1fr auto; align-items:center; gap:.8rem; margin:0 0 1.4rem;
+      background:#fff; border:1px solid #e6e8f3; border-radius:18px; padding:.85rem 1.2rem; box-shadow: 0 10px 26px rgba(15,27,61,.05); }
+    .route .st { display:flex; align-items:center; gap:.6rem; font-weight:600; font-size:.9rem; color:#0f1b3d; }
+    .route .st i { font-style:normal; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; color:#fff;
+      background:#2323ff; font-size:.85rem; font-weight:700; box-shadow: 0 6px 14px rgba(35,35,255,.3); }
+    .route .st small { display:block; font-weight:500; font-size:.72rem; color:#6b7392; }
+    .route .ln { position:relative; height:2px; border-top:2px dashed #d5d8e8; }
+    .route .ln::after { content:"✈"; position:absolute; top:-13px; left:0; color:#ff6b2c; font-size:15px; animation: lnfly 3.2s ease-in-out infinite; }
+    .route .ln.b::after { animation-delay:1.6s; }
+    @keyframes lnfly { 0% { left:0; opacity:0; } 15% { opacity:1; } 85% { opacity:1; } 100% { left:calc(100% - 14px); opacity:0; } }
+
+    /* ---------- area upload ---------- */
+    [data-testid="stFileUploaderDropzone"] { min-height:170px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.5rem;
+      text-align:center; position:relative; overflow:hidden; transition: border-color .2s, transform .2s; }
+    [data-testid="stFileUploaderDropzone"]:hover { border-color:#2323ff; transform: translateY(-2px); }
+    [data-testid="stFileUploaderDropzone"]::before { content:"✈"; font-size:40px; line-height:1; color:#2323ff; animation: bob 2.6s ease-in-out infinite; }
+    [data-testid="stFileUploaderDropzone"]::after { content:""; position:absolute; left:0; right:0; bottom:16px; height:3px;
+      background: repeating-linear-gradient(90deg, rgba(35,35,255,.35) 0 26px, transparent 26px 48px); animation: runway 1.4s linear infinite; }
+    @keyframes runway { to { background-position: -48px 0; } }
+
+    /* ---------- galeri armada ---------- */
+    .sec { margin:1.6rem 0 1rem; } .sec b { display:block; font-size:1.55rem; font-weight:800; letter-spacing:-.02em; color:#0f1b3d; line-height:1.2; }
+    .sec span { color:#6b7392; font-size:.92rem; }
+    .plane-card { position:relative; aspect-ratio:4/3; border-radius:20px; overflow:hidden; box-shadow:0 16px 34px rgba(15,27,61,.16); }
+    .plane-card img { width:100%; height:100%; object-fit:cover; display:block; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+    .plane-card:hover img { transform: scale(1.09); }
+    .plane-card .veil { position:absolute; inset:0; background: linear-gradient(180deg, rgba(8,10,40,0) 38%, rgba(8,10,40,.86) 100%); }
+    .plane-card .cat { position:absolute; left:12px; top:12px; color:#fff; font-size:.7rem; font-weight:700; padding:.22rem .65rem; border-radius:6px; }
+    .plane-card .tx { position:absolute; left:16px; right:16px; bottom:12px; color:#fff; }
+    .plane-card .tx b { display:block; font-size:1.5rem; font-weight:800; line-height:1.1; color:#fff; }
+    .plane-card .tx span { display:flex; justify-content:space-between; font-size:.76rem; color:rgba(255,255,255,.86); margin-top:.15rem; }
+    [data-testid="stMarkdownContainer"] { font-family: var(--sans) !important; }
+    [data-testid="stMarkdownContainer"]:has(> .plane-card), [data-testid="stMarkdownContainer"]:has(> .board), [data-testid="stMarkdownContainer"]:has(> .cond),
+    [data-testid="stMarkdownContainer"]:has(> .field) { margin-bottom:0 !important; }
+    .plane-card i { font-style:normal; }
+    [data-testid="stImageCaption"], [data-testid="stImageCaption"] p, [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color:#6b7392 !important; opacity:1 !important; }
+    [class*="st-key-fleet_"] { gap:.7rem !important; margin-bottom:.6rem; }
+    .stApp [class*="st-key-fleet_"] button { width:100%; padding:.42rem .8rem !important; background:#eef0ff !important; color:#2323ff !important; box-shadow:none !important; }
+    .stApp [class*="st-key-fleet_"] button p { color:inherit !important; }
+    .stApp [class*="st-key-fleet_"] button:hover { background:#2323ff !important; color:#ffffff !important; }
+
+    /* ---------- papan jadwal bandara: skor model ---------- */
+    .board { background:#0b1026; border-radius:22px; padding:1.2rem 1.4rem 1.3rem; margin-top:1rem; overflow-x:auto; box-shadow:0 26px 54px rgba(11,16,38,.35); }
+    .board .in { min-width:860px; }
+    .board .hd { display:flex; justify-content:space-between; align-items:center; color:#ffd166; font-weight:700; font-size:1.05rem; padding-bottom:.8rem; border-bottom:1px solid #232b52; }
+    .board .hd span { color:#9aa5d6; font-size:.8rem; font-weight:500; }
+    .board .rw { display:grid; grid-template-columns: 430px 170px 90px 110px 1fr; align-items:center; padding:.6rem 0; border-bottom:1px solid #1a2146; color:#e9edff; font-size:.92rem; }
+    .board .rw:last-child { border-bottom:none; padding-bottom:0; }
+    .board .rw.cap { color:#9aa5d6; font-size:.74rem; padding:.7rem 0 .2rem; border:none; }
+    .board .rw.top .tl { color:#ffd166; }
+    .board .tl { display:inline-block; width:21px; height:32px; line-height:32px; margin-right:2px; text-align:center; border-radius:4px; font-weight:700; font-size:1rem;
+      color:#f4f6ff; background: linear-gradient(180deg,#232b55 0 49%,#0b1026 49% 52%,#1b2247 52% 100%); animation: flap .5s cubic-bezier(.3,1.5,.5,1) both; }
+
+    /* ---------- radar (log kosong) ---------- */
+    .scope { display:grid; grid-template-columns: 300px 1fr; gap:2.6rem; align-items:center; padding:.8rem .4rem 1rem; }
+    .scope .dish { position:relative; width:300px; height:300px; border-radius:50%; overflow:hidden; background:
+      repeating-radial-gradient(circle, transparent 0 48px, rgba(35,35,255,.25) 48px 49.5px), radial-gradient(circle, rgba(35,35,255,.16), rgba(35,35,255,.04)); border:2px solid #2323ff; }
+    .scope .dish::before { content:""; position:absolute; inset:0; background: linear-gradient(rgba(35,35,255,.25),rgba(35,35,255,.25)) 50% 0/1.5px 100% no-repeat, linear-gradient(rgba(35,35,255,.25),rgba(35,35,255,.25)) 0 50%/100% 1.5px no-repeat; }
+    .scope .dish::after { content:""; position:absolute; inset:0; background: conic-gradient(from 0deg, transparent 0 74%, rgba(35,35,255,.55) 100%); animation: orbit 3.6s linear infinite; }
+    .scope .dish i { position:absolute; font-style:normal; font-size:20px; color:#ff6b2c; opacity:0; animation: ping2 3.6s ease-out infinite; z-index:1; }
+    @keyframes ping2 { 0% { opacity:0; } 4% { opacity:1; } 60%,100% { opacity:0; } }
+    .scope b { display:block; font-size:1.7rem; font-weight:800; letter-spacing:-.02em; color:#0f1b3d; line-height:1.2; }
+    .scope p { color:#6b7392; max-width:52ch; margin:.6rem 0 0; }
+
+    /* ---------- pratinjau gangguan ---------- */
+    .cond { display:grid; grid-template-columns: repeat(5,1fr); gap:1rem; }
+    .cond figure { margin:0; } .cond img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:16px; display:block; box-shadow:0 14px 30px rgba(15,27,61,.16); }
+    .cond figcaption { margin-top:.6rem; font-weight:700; font-size:.92rem; color:#0f1b3d; } .cond figcaption span { display:block; font-weight:500; font-size:.78rem; color:#6b7392; }
+
+    /* ---------- pemandangan bandara di dasar halaman ---------- */
+    [data-testid="stMain"] { overflow-x:hidden; }
+    .block-container { padding-bottom:0 !important; }
+    .field { position:relative; width:100vw; left:50%; margin-left:-50vw; margin-top:1.5rem; height:520px; overflow:hidden;
+      background: linear-gradient(180deg, transparent 0%, var(--s1) 30%, var(--s2) 52%, var(--s3) 68%); }
+    .field svg { position:absolute; left:0; bottom:0; width:100%; height:520px; }
+    .field .sun { fill:var(--sun); } .field .far { fill:var(--far); } .field .near { fill:var(--near); } .field .city { fill:var(--city); } .field .gnd { fill:var(--gnd); }
+    .field .win { fill:#ffd166; } .field .cl { fill:#fff; opacity:.75; animation: cldrift 60s linear infinite; }
+    .field .cl.b { animation-duration:85s; animation-delay:-40s; opacity:.5; }
+    .field .rwy { stroke:#fff; stroke-width:4; stroke-dasharray:46 34; opacity:.75; }
+    .field .lamp { fill:#ffd166; animation: lamp 1.6s ease-in-out infinite; } .field .lamp.r { fill:#ff4d4d; }
+    .field .beam { transform-origin:1130px 232px; animation: beam 5s ease-in-out infinite alternate; fill:#fff; opacity:.16; }
+    .field .jet { animation: takeoff 11s cubic-bezier(.45,0,.75,.6) infinite; }
+    @keyframes cldrift { from { transform:translateX(-400px); } to { transform:translateX(1700px); } }
+    @keyframes lamp { 50% { opacity:.25; } }
+    @keyframes beam { from { transform:rotate(-24deg); } to { transform:rotate(20deg); } }
+    @keyframes takeoff { 0% { transform:translate(-260px,382px); } 48% { transform:translate(620px,382px); } 56% { transform:translate(790px,366px) rotate(-9deg); }
+      85%,100% { transform:translate(1700px,20px) rotate(-15deg); } }
+    .field .txt { position:absolute; left:0; right:0; bottom:0; height:104px; max-width:1200px; margin:0 auto; padding:0 1.4rem; display:flex; justify-content:space-between; align-items:center; gap:2rem; color:#fff; }
+    .field .txt b { font-size:1.5rem; font-weight:800; display:block; line-height:1.2; color:#fff; } .field .txt span { font-size:.82rem; color:rgba(255,255,255,.82); line-height:1.6; }
+    .field .txt .r { text-align:right; }
+    @media (max-width: 860px) { .scope { grid-template-columns:1fr; } .scope .dish { width:220px; height:220px; } .cond { grid-template-columns:repeat(2,1fr); }
+      .route { grid-template-columns: 1fr; } .route .ln { display:none; } .field .txt { height:120px; } .field .txt .r { display:none; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .boot, .swoop { display:none !important; } .field .jet { transform:translate(420px,382px); } }
+
+    .topbrand { font-weight:800; font-size:1.15rem; color:#0f1b3d; }
+    .topbrand span { font-weight:500; color:#6b7392; font-size:.9rem; }
     </style>
-    """,
-    unsafe_allow_html=True,
-)
+    """
+
+# =====================================================================
+# Tema: bisa diganti langsung dari tombol di bagian atas halaman
+# =====================================================================
+_WIDGET_CSS = """
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child { background-color: $acc !important; border-color: $acc !important; }
+[data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type { background-color: $acc !important; }
+[data-testid="stSlider"] [data-orientation="horizontal"][style] > div[data-rac] { background-color: $acc !important; box-shadow: 0 0 0 5px $accSoft !important; }
+[data-testid="stSliderThumbValue"], [data-testid="stSliderThumbValue"] p { color: $acc !important; }
+[data-testid="stTab"][aria-selected="true"] p { color: $acc !important; }
+[data-testid="stTab"] .react-aria-SelectionIndicator { background-color: $acc !important; border-radius: 3px; }
+[data-testid="stButtonGroup"] button[aria-checked="true"] { background: $acc !important; border-color: $acc !important; color: $onAcc !important; }
+[data-testid="stButtonGroup"] button[aria-checked="true"] p { color: $onAcc !important; }
+[data-testid="stButtonGroup"] button:hover { border-color: $acc !important; color: $acc !important; }
+"""
+
+_DARK_CSS = """
+.stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+.stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stCaptionContainer"], header[data-testid="stHeader"] * { color: #e8ebff; }
+.stApp [data-testid="stCaptionContainer"] p, [data-testid="stImageCaption"], [data-testid="caption"] { color: #a5b4fc !important; }
+[data-testid="stDataFrame"] { filter: invert(.9) hue-rotate(180deg); }
+[data-testid="stFileUploaderDropzone"] *, [data-testid="stCameraInput"] * { color: #e8ebff; }
+[data-testid="stFileUploaderDropzone"] button, [data-testid="stCameraInput"] button { background: rgba(34,211,238,.16) !important; border: 1px solid rgba(34,211,238,.5) !important; color: #e8ebff !important; }
+[data-baseweb="select"] > div { background: rgba(255,255,255,.08) !important; color: #e8ebff !important; border-color: rgba(255,255,255,.2) !important; }
+[data-testid="stExpander"] details, [data-testid="stExpander"] summary { background: transparent !important; }
+[data-testid="stAlert"] * { color: #e8ebff !important; }
+.stButton button, .stDownloadButton button { color: #04121a !important; }
+.bp-stub::before, .bp-stub::after { background: #0b0a1f !important; box-shadow: none !important; }
+.bp-slot { background: linear-gradient(180deg,#22d3ee,#6366f1) !important; }
+.boot { background: #070614 !important; }
+.boot-bar { background: rgba(255,255,255,.12) !important; }
+.flying { background: rgba(20,18,46,.92) !important; }
+.stamp.st-lock, .st-lock { color: #4ade80 !important; } .stamp.st-track { color: #22d3ee !important; } .stamp.st-warn { color: #fb923c !important; }
+[data-testid="stAlertContainer"], [data-testid="stAlert"] [role="alert"] { background: rgba(255,255,255,.07) !important; border: 1px solid rgba(255,255,255,.14) !important; }
+[data-testid="stButtonGroup"] button { background: rgba(255,255,255,.06) !important; color: #e8ebff !important; border-color: rgba(255,255,255,.18) !important; }
+"""
+
+THEMES = {
+    "Langit": dict(
+        dark=False, acc="#2323ff", accSoft="rgba(35,35,255,.15)", onAcc="#ffffff", map={}, art={}, css="", hero_css="",
+        cat={"Sipil": "#2323ff", "Militer": "#ff6b2c"}, dim="#c9cdf0", models=["#2323ff", "#ff6b2c", "#8b5cf6", "#ec4899"],
+        lock=(255, 90, 40), heat=("#f3f4fb", "#2323ff"), heat_txt=("#ffffff", "#0f1b3d"),
+        axis=dict(label="#6b7392", title="#0f1b3d", grid="#eef0f8", domain="#d5d8e8")),
+    "Senja": dict(
+        dark=False, acc="#f2542d", accSoft="rgba(242,84,45,.18)", onAcc="#ffffff",
+        map={"#2323ff": "#f2542d", "#1414d6": "#d63d17", "#5b5bff": "#ff7a45", "#0f1b3d": "#1e1065", "#6b7392": "#7a6f99",
+             "#f3f4fb": "#fbf3ff", "#e6e8f3": "#efe3fb", "#eef0ff": "#fff0e8", "#f6f7ff": "#fff6f0", "#b9bdf7": "#ffb999",
+             "#d5d8e8": "#e8dcf5", "#eef0f8": "#f4ecfb", "#e4e7f4": "#eadff7", "#f7f8fd": "#fdf8ff",
+             "rgba(35,35,255": "rgba(242,84,45", "rgba(15,27,61": "rgba(30,16,101", "#ff8a2c": "#ffd166"},
+        art={},
+        css=""".stApp { background: radial-gradient(ellipse 55% 40% at 95% 0%, rgba(190,24,93,.12), transparent 70%),
+                 radial-gradient(ellipse 45% 35% at 0% 20%, rgba(249,115,22,.10), transparent 70%), #fffaf6 !important; }
+               .bp-slot { background: linear-gradient(90deg,#1e1065,#be185d) !important; }""",
+        hero_css=""".wrap{background:linear-gradient(130deg,#1e1065 0%,#4c1d95 42%,#be185d 78%,#f97316 112%);border-radius:30px;padding:0 34px;
+                 box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+               h1,.right h2,.brand{color:#fff} .lead,.right p{color:rgba(255,255,255,.78)}
+               h1 .g{background-image:linear-gradient(90deg,#ffd166,#ff7a45,#ff4d8d,#ffd166)}
+               .chip{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+               .pill.o{background:transparent;color:#fff;box-shadow:0 0 0 1.5px rgba(255,255,255,.45)}
+               .panel{background:rgba(255,255,255,.10)} svg text[x]{fill:#fff} #arc{stroke:rgba(255,255,255,.7)}""",
+        cat={"Sipil": "#7c3aed", "Militer": "#f2542d"}, dim="#ecd9f7", models=["#f2542d", "#7c3aed", "#ff4d8d", "#ffb020"],
+        lock=(255, 122, 69), heat=("#fbf3ff", "#be185d"), heat_txt=("#ffffff", "#1e1065"),
+        axis=dict(label="#7a6f99", title="#1e1065", grid="#f4ecfb", domain="#e8dcf5")),
+    "Aurora": dict(
+        dark=True, acc="#22d3ee", accSoft="rgba(34,211,238,.2)", onAcc="#04121a",
+        map={"#2323ff": "#22d3ee", "#1414d6": "#06b6d4", "#5b5bff": "#67e8f9", "#0f1b3d": "#eef2ff", "#6b7392": "#a5b4fc",
+             "#f3f4fb": "rgba(255,255,255,.06)", "#e6e8f3": "rgba(255,255,255,.14)", "#eef0ff": "rgba(34,211,238,.14)",
+             "#f6f7ff": "rgba(255,255,255,.05)", "#b9bdf7": "rgba(34,211,238,.45)", "#d5d8e8": "rgba(255,255,255,.2)",
+             "#eef0f8": "rgba(255,255,255,.10)", "#e4e7f4": "rgba(255,255,255,.06)", "#f7f8fd": "rgba(255,255,255,.03)",
+             "rgba(35,35,255": "rgba(34,211,238", "rgba(15,27,61": "rgba(0,0,0", "#ffffff 60%": "rgba(255,255,255,.01) 60%",
+             "background:#fff;": "background:rgba(255,255,255,.07);backdrop-filter:blur(16px);",
+             "#ff8a2c": "#22d3ee", "#ec4899": "#a78bfa", "#8b5cf6": "#f472b6", "#ff6b2c": "#a78bfa"},
+        art={"#ffb347": "#67e8f9", "#ff6b2c": "#22d3ee", "#ff3d71": "#818cf8", "#d946ef": "#c084fc", "#ff8a2c": "#22d3ee",
+             "#ffd1f0": "#cffafe", "#ec4899": "#6366f1", "#16c47f": "#f472b6", "#ffd5b0": "#e0e7ff", "#0f1b3d": "#eef2ff",
+             "#3b3b4f": "#a5b4fc", "#2a1a5e": "#000000"},
+        css=""".stApp { background: radial-gradient(ellipse 60% 50% at 10% 0%, #3b0764 0%, transparent 60%),
+                 radial-gradient(ellipse 50% 50% at 95% 10%, #0e7490 0%, transparent 60%),
+                 radial-gradient(ellipse 60% 60% at 60% 100%, #1d4ed8 0%, transparent 60%), #070614 !important;
+                 background-attachment: fixed !important; }
+               .bp, .mstrip, [data-testid="stMetric"], .st-key-ctrl, [role="tablist"] { box-shadow: 0 20px 50px rgba(0,0,0,.45) !important; }
+               .bp-name .fl { text-shadow: 0 0 24px rgba(34,211,238,.35); }""",
+        hero_css=""".wrap{background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.02));border-radius:30px;padding:0 34px;
+                 box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+               .panel{background:rgba(255,255,255,.05)} .cut:before,.cut:after{background:#120f2c}
+               .pill{color:#04121a;box-shadow:0 0 26px rgba(34,211,238,.55)} .tag{color:#04121a}
+               h1 .g{background-image:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#22d3ee)}
+               .card:after{background:rgba(255,255,255,.05)} .cloud,.cloud:before,.cloud:after{background:rgba(255,255,255,.18)}""",
+        cat={"Sipil": "#22d3ee", "Militer": "#f472b6"}, dim="#3b3f6b", models=["#22d3ee", "#a78bfa", "#f472b6", "#4ade80"],
+        lock=(34, 211, 238), heat=("#14122e", "#22d3ee"), heat_txt=("#04121a", "#e8ebff"),
+        axis=dict(label="#a5b4fc", title="#eef2ff", grid="rgba(255,255,255,0.08)", domain="rgba(255,255,255,0.2)")),
+    "Tropis": dict(
+        dark=False, acc="#0f766e", accSoft="rgba(15,118,110,.18)", onAcc="#ffffff",
+        map={"#2323ff": "#0f766e", "#1414d6": "#115e59", "#5b5bff": "#14b8a6", "#0f1b3d": "#0b3b37", "#6b7392": "#5b7b77",
+             "#f3f4fb": "#fff3cf", "#eef0ff": "#ccfbf1", "#f6f7ff": "#fffaf0", "#b9bdf7": "#0f766e", "#eef0f8": "#f6ecd0",
+             "#e4e7f4": "#facc15", "#f7f8fd": "#fff8e7", "#d5d8e8": "#0b3b37", "rgba(35,35,255": "rgba(15,118,110",
+             "rgba(15,27,61": "rgba(11,59,55", "#ff6b2c": "#fb7185", "#8b5cf6": "#f97316", "#ec4899": "#fb7185",
+             "#ff8a2c": "#facc15"},
+        art={"#ffb347": "#fde047", "#ff6b2c": "#facc15", "#ff3d71": "#fb7185", "#d946ef": "#f43f5e", "#ff8a2c": "#fb7185",
+             "#ffd1f0": "#fef9c3", "#ec4899": "#fb7185", "#8b5cf6": "#f97316", "#3b82f6": "#14b8a6", "#16c47f": "#0f766e",
+             "#0f1b3d": "#fffbea", "#3b3b4f": "#fffbea", "#2323ff": "#facc15"},
+        css=""".stApp { background: #fff8e7 !important; }
+               .bp, .mstrip, [data-testid="stMetric"], [data-testid="stTabs"] [role="tablist"] { border: 2.5px solid #0b3b37 !important; box-shadow: 8px 8px 0 #facc15 !important; }
+               [data-testid="stTabs"] [role="tabpanel"], .route { border: 2.5px solid #0b3b37 !important; }
+               [data-testid="stRadioOption"] { border: 2px solid #0b3b37 !important; }
+               [data-testid="stRadioOption"][data-selected="true"] { box-shadow: 3px 3px 0 #0b3b37; }
+               .plane-card, .cond img, .board { border: 2.5px solid #0b3b37; box-shadow: 6px 6px 0 #0b3b37 !important; }
+               .flying { border: 2.5px solid #0b3b37 !important; box-shadow: 5px 5px 0 #0b3b37 !important; }
+               .st-key-ctrl { border: 2.5px solid #0b3b37 !important; box-shadow: 8px 8px 0 #fb7185 !important; }
+               [data-testid="stImage"] img { border: 2.5px solid #0b3b37; box-shadow: 6px 6px 0 #0b3b37 !important; }
+               .stButton button, .stDownloadButton button { background: #facc15 !important; color: #0b3b37 !important;
+                 border: 2.5px solid #0b3b37 !important; box-shadow: 4px 4px 0 #0b3b37 !important; }
+               .stButton button:hover { transform: translate(-2px,-2px); box-shadow: 6px 6px 0 #0b3b37 !important; }
+               .bp-chip { border: 2px solid #0b3b37; } .bp-stub::before, .bp-stub::after { background: #fff8e7 !important; box-shadow: inset 0 0 0 2.5px #0b3b37 !important; }
+               .bp-slot { background: #0b3b37 !important; }
+               [data-testid="stDataFrame"] { border: 2.5px solid #0b3b37 !important; }
+               .info-line { border: 2.5px solid #0b3b37; border-left-width: 8px; border-radius: 12px; background: #fff; }""",
+        hero_css="""body{padding:0 12px 12px 0}.wrap{height:448px;background:#0f766e;border-radius:30px;padding:0 34px;border:3px solid #0b3b37;box-shadow:10px 10px 0 #0b3b37}
+               h1,.right h2,.brand{color:#fffbea} .lead,.right p{color:rgba(255,251,234,.82)}
+               h1 .g{background-image:linear-gradient(90deg,#facc15,#fde047,#facc15)}
+               .chip{background:#115e59;color:#fffbea;box-shadow:inset 0 0 0 1.5px #0b3b37}
+               .pill{background:#facc15;color:#0b3b37;box-shadow:4px 4px 0 #0b3b37;border:2.5px solid #0b3b37}
+               .pill.o{background:transparent;color:#fffbea;box-shadow:none;border:2.5px solid rgba(255,251,234,.6)}
+               .panel{background:#115e59} .card{border:3px solid #0b3b37;box-shadow:8px 8px 0 #facc15} .card:after{display:none}
+               .tag{background:#fb7185} .cut:before,.cut:after{background:#0f766e} #arc{stroke:#fffbea}""",
+        cat={"Sipil": "#0f766e", "Militer": "#fb7185"}, dim="#f3e2b0", models=["#0f766e", "#fb7185", "#facc15", "#f97316"],
+        lock=(250, 204, 21), heat=("#fff3cf", "#0f766e"), heat_txt=("#ffffff", "#0b3b37"),
+        axis=dict(label="#5b7b77", title="#0b3b37", grid="#f3e7c4", domain="#0b3b37")),
+}
+
+SCENE = {   # langit 1-3, matahari, bukit jauh, bukit dekat, kota, tanah
+    "Langit": ("#e3e6ff", "#c3b8ff", "#ffb3cf", "#fff3d6", "#a79af0", "#7a68e6", "#3a31b0", "#17145a"),
+    "Senja": ("#ffe3d0", "#ffa98a", "#f2607a", "#ffe3a3", "#c74c86", "#8b2a86", "#4a1a83", "#1e1065"),
+    "Aurora": ("#0d1b4c", "#164e7a", "#22a3b8", "#d9fbff", "#1f3d86", "#1b2563", "#0f1238", "#05050f"),
+    "Tropis": ("#ffefb8", "#fdd76b", "#fdba74", "#fffbea", "#45b3a5", "#1f8f84", "#0f665f", "#0b3b37"),
+}
+
+_theme_bar = st.columns([5, 2.2], vertical_alignment="center")
+_theme_bar[0].markdown('<div class="topbrand">✈ SkyID <span>· Aircraft Recognition</span></div>', unsafe_allow_html=True)
+THEME_NAME = _theme_bar[1].segmented_control("Tema tampilan", list(THEMES), default="Langit", key="theme",
+                                             label_visibility="collapsed") or "Langit"
+THEME = THEMES[THEME_NAME]
+CAT_COLOR, RADAR, RADAR_DIM, MODEL_COLORS = THEME["cat"], THEME["acc"], THEME["dim"], THEME["models"]
+LOCK_RGB = THEME["lock"]
+
+
+def themed(text):
+    """Ganti warna dasar (tema Langit) dengan warna tema yang dipilih."""
+    for old, new in THEME["map"].items():
+        text = text.replace(old, new)
+    return text
+
+
+def theme_css():
+    from string import Template
+    css = themed(BASE_CSS).replace("</style>", "")
+    css += Template(_WIDGET_CSS).substitute(acc=THEME["acc"], accSoft=THEME["accSoft"], onAcc=THEME["onAcc"])
+    if THEME["dark"]:
+        css += _DARK_CSS
+    t = THEME_NAME
+    css += ".field{" + "".join(f"--{k}:{v};" for k, v in zip(("s1", "s2", "s3", "sun", "far", "near", "city", "gnd"), SCENE[t])) + "}\n"
+    css += (f".swoop{{animation-name:swoopout_{t}}} .swoop .band{{animation-name:band_{t}}} "
+            f".swoop .pl{{animation-name:plfly_{t}}} .swoop .nm{{animation-name:nmflash_{t}}}\n")
+    for kf in ("swoopout", "band", "plfly", "nmflash"):
+        i = css.index("@keyframes " + kf + " ")
+        j = css.index("} }", i) + 3
+        css += css[i:j].replace("@keyframes " + kf + " ", f"@keyframes {kf}_{t} ") + "\n"
+    css += THEME["css"] + "\n</style>"
+    return css
+
+
+st.markdown(theme_css(), unsafe_allow_html=True)
+
+# layar loading (hanya terlihat saat halaman pertama dibuka)
+st.markdown(themed('''<div class="boot"><div class="boot-in"><svg viewBox="0 0 170 170"><circle cx="85" cy="85" r="62" fill="none" stroke="#d5d8e8" stroke-width="2" class="track"/><circle cx="85" cy="85" r="34" fill="url(#bg1)"/><defs><radialGradient id="bg1" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#ffd1f0"/><stop offset=".45" stop-color="#ec4899"/><stop offset="1" stop-color="#2323ff"/></radialGradient></defs><g class="orbit"><text x="85" y="31" font-size="30" text-anchor="middle" fill="#2323ff" transform="rotate(90 85 23)">✈</text></g></svg><b>SkyID</b>
+<span class="msg"><em>Menyiapkan menara kontrol…<br>Memuat model deep learning…<br>Siap lepas landas ✈</em></span>
+<div class="boot-bar"><i></i></div></div></div>'''), unsafe_allow_html=True)
+# transisi pesawat setiap kali tema diganti (isi berubah -> animasi diputar ulang)
+st.markdown(f'<div class="swoop" data-theme="{THEME_NAME}"><div class="band"></div><div class="pl">✈</div>'
+            f'<div class="nm">Tema {THEME_NAME}</div></div>', unsafe_allow_html=True)
+# indikator buffering: muncul saat aplikasi sedang menghitung
+st.markdown(themed('<div class="flying"><svg viewBox="0 0 38 38"><circle cx="19" cy="19" r="13" fill="none" stroke="#d5d8e8" '
+                   'stroke-width="2" stroke-dasharray="3 4"/><g class="orbit"><text x="19" y="10" font-size="12" text-anchor="middle" '
+                   'fill="#2323ff" transform="rotate(90 19 6)">✈</text></g></svg>Sedang memproses…</div>'), unsafe_allow_html=True)
+
 
 
 # =====================================================================
@@ -385,11 +737,12 @@ ROBUST_TESTS = {
 def atc_chart(chart, **kw):
     """Tampilkan grafik Altair dengan tema terang (putih, biru, gradasi)."""
     f = "Poppins, Inter, sans-serif"
+    ax = THEME["axis"]
     styled = (chart.configure(background="transparent", font=f)
-              .configure_axis(labelColor="#6b7392", titleColor="#0f1b3d", gridColor="#eef0f8", domainColor="#d5d8e8",
-                              tickColor="#d5d8e8", labelFont=f, titleFont=f, titleFontWeight=600)
-              .configure_legend(labelColor="#0f1b3d", titleColor="#0f1b3d", labelFont=f, titleFont=f)
-              .configure_title(color="#0f1b3d", font=f, fontSize=16, fontWeight=700, anchor="start")
+              .configure_axis(labelColor=ax["label"], titleColor=ax["title"], gridColor=ax["grid"], domainColor=ax["domain"],
+                              tickColor=ax["domain"], labelFont=f, titleFont=f, titleFontWeight=600)
+              .configure_legend(labelColor=ax["title"], titleColor=ax["title"], labelFont=f, titleFont=f)
+              .configure_title(color=ax["title"], font=f, fontSize=16, fontWeight=700, anchor="start")
               .configure_view(stroke=None)
               .configure_range(category=MODEL_COLORS))
     st.altair_chart(styled, theme=None, **kw)
@@ -466,7 +819,7 @@ def radar_hero(mode, test_acc):
             '<path d="M44 -34c10-4 24 2 26 10s-10 12-18 10-14-16-8-20z"/>'
             '<path d="M-70 40c10-6 22-2 24 6 2 9-8 16-18 14-9-2-12-14-6-20z"/>'
             '<path d="M-10 -78c16-4 30 4 28 12-2 9-20 10-30 6-8-4-8-14 2-18z"/>')
-    html_block(f"""
+    page = f"""
 <!DOCTYPE html><html><head>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -534,6 +887,7 @@ def radar_hero(mode, test_acc):
   .dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:#16a34a;margin-right:5px;animation:bl 1.4s steps(2,start) infinite}}
   @keyframes bl{{to{{visibility:hidden}}}}
   @media(max-width:900px){{.wrap{{grid-template-columns:1fr 1fr}} .mid{{display:none}}}}
+  @media(max-width:640px){{.wrap{{grid-template-columns:1fr}} .right{{display:none}} h1{{font-size:46px}}}}
 </style></head><body>
 <div class="wrap">
   <div class="left">
@@ -586,8 +940,8 @@ def radar_hero(mode, test_acc):
       </g>
       <g class="layer" data-depth="16"><g class="enter"><g class="float">
         <g transform="translate(26 74) rotate(-12 200 80) scale(.92)">
-          <line class="trail" x1="400" y1="40" x2="560" y2="30" stroke="url(#tr)" stroke-width="4" stroke-linecap="round" opacity=".9"/>
-          <line class="trail" x1="380" y1="102" x2="540" y2="96" stroke="url(#tr)" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+          <line class="trail" x1="400" y1="40" x2="470" y2="36" stroke="url(#tr)" stroke-width="4" stroke-linecap="round" opacity=".9"/>
+          <line class="trail" x1="380" y1="102" x2="450" y2="99" stroke="url(#tr)" stroke-width="3" stroke-linecap="round" opacity=".8"/>
           <g filter="url(#sh)">
           <path d="M150 54 L250 54 L300 4 L276 4 Z" fill="url(#wing)" opacity=".9"/>
           <path d="M18 78 C18 60 46 50 84 50 L330 50 L372 8 L396 8 L370 74 C370 90 356 100 336 100 L84 100 C46 100 18 94 18 78 Z" fill="url(#body)"/>
@@ -640,7 +994,13 @@ const mid=document.getElementById('mid');
 document.addEventListener('mousemove',e=>{{const r=mid.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
   document.querySelectorAll('.layer').forEach(l=>{{const d=+l.dataset.depth;l.style.transform=`translate(${{-x*d}}px,${{-y*d}}px)`;}});}});
 </script>
-</body></html>""", 472)
+</body></html>"""
+    a, b = page.index('<svg class="art"'), page.index("</svg>") + 6
+    art = page[a:b]
+    for old, new in THEME["art"].items():
+        art = art.replace(old, new)
+    page = themed(page[:a]).replace("</style>", THEME["hero_css"] + "</style>") + art + themed(page[b:])
+    html_block(page, 472)
 
 
 def track_status(conf):
@@ -670,7 +1030,7 @@ def target_lock(img, cam, label, conf):
     out = Image.composite(base, dim, mask)
 
     d = ImageDraw.Draw(out)
-    g = (255, 90, 40)
+    g = tuple(LOCK_RGB)
     lw = max(2, W // 220)
     L = int(0.22 * min(x1 - x0, y1 - y0))
     for cx, cy, sx, sy in [(x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)]:
@@ -690,13 +1050,173 @@ def target_lock(img, cam, label, conf):
     tx, ty = x0, y0 - th - 2 * lw - 6
     if ty < 0:
         ty = y1 + lw + 4
-    d.rectangle([tx, ty, tx + tw + 8, ty + th + 8], fill=(255, 255, 255), outline=g, width=1)
+    d.rectangle([tx, ty, tx + tw + 8, ty + th + 8], fill=(10, 18, 42) if g[1] > 200 else (255, 255, 255), outline=g, width=1)
     d.text((tx + 4, ty + 2), text, fill=g, font=font)
     return out
 
 
 def list_examples():
     return sorted(EXAMPLE_DIR.glob("*.jpg")) if EXAMPLE_DIR.exists() else []
+
+
+# =====================================================================
+# Isi visual: galeri armada, papan skor, radar, pratinjau gangguan, bandara
+# =====================================================================
+def data_uri(img, w=440):
+    """Gambar PIL -> data URI JPEG untuk ditaruh di HTML."""
+    im = img.convert("RGB")
+    im.thumbnail((w, w))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=84)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+@st.cache_data(show_spinner=False)
+def example_uri(path):
+    return data_uri(Image.open(path))
+
+
+@st.cache_data(show_spinner=False)
+def example_crop(path):
+    """Foto contoh dipotong 4:3 supaya tinggi galeri rata."""
+    return ImageOps.fit(Image.open(path).convert("RGB"), (320, 240))
+
+
+@st.cache_data(show_spinner=False)
+def condition_uris(path):
+    """Satu foto contoh dengan 5 gangguan kamera (fungsi perturb yang sama dengan pengujian)."""
+    img = Image.open(path)
+    conds = [("Jarak jauh", "Pesawat tampak kecil", dict(scale=0.4)), ("Blur", "Kamera bergetar", dict(blur=6)),
+             ("Kabut", "Hujan atau asap", dict(fog=0.6)), ("Gelap", "Sore dan malam", dict(bright=0.3)),
+             ("Noise", "Sensor kamera murah", dict(noise=50))]
+    return [(n, d, data_uri(perturb(img, **kw))) for n, d, kw in conds]
+
+
+def section(title, sub):
+    st.markdown(f'<div class="sec"><b>{title}</b><span>{sub}</span></div>', unsafe_allow_html=True)
+
+
+def try_example(name):
+    """Tombol di galeri armada: pindah ke sumber 'Contoh dataset' dan pilih foto itu."""
+    st.session_state["pred_src"] = "Contoh dataset"
+    st.session_state["pred_ex"] = name
+    st.session_state["jump"] = True
+
+
+def jump_to_ticket():
+    """Setelah tombol 'Coba' diklik, gulir layar ke tiket hasil."""
+    if st.session_state.pop("jump", False):
+        html_block("""<script>
+          let n = 0; const go = setInterval(() => { try {
+            const t = window.parent.document.querySelector('.bp-head');
+            if (t) { clearInterval(go); setTimeout(() => { t.style.scrollMarginTop = '70px'; t.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 250); }
+          } catch (e) { clearInterval(go); } if (++n > 60) clearInterval(go); }, 100);
+        </script>""", 1)
+
+
+def fleet_gallery():
+    """8 kelas pesawat; tiap kartu bisa langsung dicoba."""
+    paths = {p.stem: p for p in list_examples()}
+    best = max(metrics, key=lambda r: r["accuracy"]) if metrics else None
+    section("Armada yang dikenali", "Belum punya foto? Pilih salah satu pesawat, hasilnya langsung keluar.")
+    names = [n for n in CATEGORY if n in paths]
+    for start in range(0, len(names), 4):
+        for col, name in zip(st.columns(4), names[start:start + 4]):
+            kat, peran = CATEGORY[name]
+            f1 = f'F1 {best["f1_per_class"][name]:.2f}' if best else ""
+            with col.container(key=f"fleet_{name}"):
+                st.markdown(
+                    f'<div class="plane-card"><img src="{example_uri(str(paths[name]))}" alt="Pesawat {name}"><div class="veil"></div>'
+                    f'<div class="cat" style="background-color:{CAT_COLOR[kat]}">{kat}</div>'
+                    f'<div class="tx"><b>{name}</b><span><i>{peran}</i><i>{f1}</i></span></div></div>',
+                    unsafe_allow_html=True)
+                st.button(f"Coba {name}", key=f"try_{name}", on_click=try_example, args=(name,), width="stretch")
+
+
+def model_board():
+    """Skor test set tiap model dalam bentuk papan jadwal bandara."""
+    if not metrics:
+        return
+    note = {MODEL_LABELS["cnn_scratch"]: "Baseline, dilatih dari nol", ENSEMBLE: "Gabungan dua model"}
+
+    def tiles(text, delay=0.0):
+        return "".join(f'<span class="tl" style="animation-delay:{delay + i * 0.03:.2f}s">{c if c != " " else "&nbsp;"}</span>'
+                       for i, c in enumerate(text))
+
+    rows = ""
+    for i, r in enumerate(sorted(metrics, key=lambda r: -r["accuracy"])):
+        conf = np.array(r["confusion_matrix"])
+        acc_txt = f'{r["accuracy"] * 100:.2f}%'
+        rows += (f'<div class="rw{" top" if i == 0 else ""}"><div>{tiles(r["model"].split(" (")[0].upper(), i * 0.15)}</div>'
+                 f'<div>{tiles(acc_txt, i * 0.15 + 0.3)}</div><div>{r["f1_macro"]:.3f}</div>'
+                 f'<div>{int(conf.sum() - np.trace(conf))} dari {int(conf.sum())}</div><div>{note.get(r["model"], "Transfer learning")}</div></div>')
+    st.markdown('<div class="board"><div class="in"><div class="hd">✈ Papan skor model<span>Diuji pada foto yang tidak pernah dilihat saat training</span></div>'
+                '<div class="rw cap"><div>Model</div><div>Akurasi</div><div>F1</div><div>Salah tebak</div><div>Keterangan</div></div>'
+                f'{rows}</div></div>', unsafe_allow_html=True)
+
+
+def radar_empty():
+    blips = "".join(f'<i style="left:{x}%;top:{y}%;animation-delay:{d}s">✈</i>'
+                    for x, y, d in [(66, 24, 0.45), (72, 62, 1.3), (30, 66, 2.25), (24, 30, 3.1)])
+    st.markdown(themed(
+        f'<div class="scope"><div class="dish">{blips}</div><div><b>Radar masih kosong</b>'
+        '<p>Buka tab Prediksi dan pilih satu foto. Setiap pesawat yang dikenali tercatat di sini: waktu UTC, jenis, '
+        'kategori, keyakinan, dan statusnya. Log bisa diunduh sebagai CSV.</p></div></div>'), unsafe_allow_html=True)
+
+
+def condition_preview():
+    paths = {p.stem: p for p in list_examples()}
+    if "Boeing" not in paths:
+        return
+    section("Lima gangguan yang diuji", "Foto yang sama, dilihat kamera dalam kondisi berbeda.")
+    st.markdown('<div class="cond">' + "".join(
+        f'<figure><img src="{u}" alt="Contoh gangguan {n}"><figcaption>{n}<span>{d}</span></figcaption></figure>'
+        for n, d, u in condition_uris(str(paths["Boeing"]))) + "</div>", unsafe_allow_html=True)
+
+
+@st.cache_data(show_spinner=False)
+def airfield_svg():
+    """Kota, menara kontrol, dan landasan dengan pesawat lepas landas (digambar dengan SVG)."""
+    import random
+    rnd = random.Random(12)
+    city, x = "", -10
+    while x < 1450:
+        w, h = rnd.randint(34, 74), rnd.randint(36, 128)
+        if 860 < x < 1250:
+            h = min(h, 48)
+        city += f'<rect class="city" x="{x}" y="{352 - h}" width="{w}" height="{h + 4}"/>'
+        for wy in range(352 - h + 10, 340, 15):
+            for wx in range(x + 7, x + w - 8, 12):
+                if rnd.random() < .34:
+                    city += f'<rect class="win" x="{wx}" y="{wy}" width="5" height="7" opacity="{rnd.uniform(.45, 1):.2f}"/>'
+        x += w + rnd.choice([0, 0, 3, 12])
+    tower = ('<path class="beam" d="M1130 232 L760 150 L760 210 Z"/><path class="city" d="M1112 356 L1119 250 L1141 250 L1148 356 Z"/>'
+             '<path class="city" d="M1096 250 L1104 214 L1156 214 L1164 250 Z"/><path class="win" d="M1103 243 L1108 222 L1152 222 L1157 243 Z"/>'
+             '<rect class="city" x="1102" y="206" width="56" height="9" rx="3"/><rect class="city" x="1128" y="176" width="4" height="32"/>'
+             '<circle class="lamp r" cx="1130" cy="174" r="5"/>'
+             '<path class="city" d="M880 356 L880 316 Q985 282 1090 316 L1090 356 Z"/>'
+             + "".join(f'<rect class="win" x="{a}" y="322" width="16" height="20" opacity=".9"/>' for a in range(896, 1076, 24)))
+    lamps = "".join(f'<circle class="lamp" cx="{a}" cy="{y}" r="3" style="animation-delay:{(a % 480) / 480:.2f}s"/>'
+                    for y in (366, 412) for a in range(20, 1440, 60))
+    jet = ('<g class="jet"><g transform="translate(200 -62) scale(-.5 .5)">'
+           '<path d="M150 54 L250 54 L300 4 L276 4 Z" fill="#dfe4ff"/>'
+           '<path d="M18 78 C18 60 46 50 84 50 L330 50 L372 8 L396 8 L370 74 C370 90 356 100 336 100 L84 100 C46 100 18 94 18 78 Z" fill="#ffffff"/>'
+           '<path d="M330 50 L372 8 L396 8 L370 74 Z" fill="#ff7a45"/><path d="M20 82 L371 82 C366 94 352 100 336 100 L84 100 C46 100 22 95 20 82 Z" fill="#ff7a45"/>'
+           '<path d="M30 70 C34 62 46 58 60 58 L64 70 Z" fill="#1f2a4f"/><line x1="96" y1="68" x2="320" y2="68" stroke="#1f2a4f" stroke-width="5" stroke-dasharray="5 6"/>'
+           '<path d="M150 88 L262 88 L196 150 L170 150 Z" fill="#cfd6ff"/><ellipse cx="200" cy="112" rx="28" ry="12" fill="#1f2a4f"/></g></g>')
+    cloud = '<g class="cl{c}"><g transform="translate(0 {y}) scale({s})"><rect x="0" y="22" width="150" height="30" rx="15"/><circle cx="48" cy="24" r="24"/><circle cx="88" cy="18" r="32"/></g></g>'
+    return ('<svg viewBox="0 0 1440 520" preserveAspectRatio="xMidYMax slice">'
+            '<circle class="sun" cx="330" cy="236" r="62"/>'
+            + cloud.format(c="", y=96, s=1) + cloud.format(c=" b", y=168, s=.7)
+            + '<path class="far" d="M0 300 L120 236 L230 284 L380 196 L520 280 L660 226 L800 288 L960 208 L1110 282 L1260 218 L1440 292 L1440 360 L0 360 Z"/>'
+            '<path class="near" d="M0 326 Q180 270 360 316 T720 308 T1080 316 T1440 300 L1440 360 L0 360 Z"/>'
+            f'{city}{tower}<rect class="gnd" x="0" y="352" width="1440" height="170"/><line class="rwy" x1="0" y1="389" x2="1440" y2="389"/>{lamps}{jet}</svg>')
+
+
+def airfield():
+    st.markdown(f'<div class="field">{airfield_svg()}<div class="txt"><div><b>SkyID</b><span>Identifikasi jenis pesawat sipil dan militer dari satu foto</span></div>'
+                '<div class="r"><span>Dataset: Aircraft Image Dataset, Mendeley Data (CC BY 4.0)<br>Final Exam Machine Learning 2026</span></div></div></div>',
+                unsafe_allow_html=True)
 
 
 def image_input(key, allow_camera=False, hint="Upload foto pesawat (JPG/PNG)."):
@@ -708,7 +1228,7 @@ def image_input(key, allow_camera=False, hint="Upload foto pesawat (JPG/PNG)."):
         names = [p.stem for p in examples]
         thumbs = st.columns(len(examples))
         for col, p in zip(thumbs, examples):
-            col.image(str(p), caption=p.stem, width="stretch")
+            col.image(example_crop(str(p)), caption=p.stem, width="stretch")
         pick = st.radio("Pilih contoh", names, horizontal=True, key=f"{key}_ex")
         p = examples[names.index(pick)]
         st.caption("Foto contoh dari Aircraft Image Dataset (Mendeley Data, CC BY 4.0).")
@@ -716,7 +1236,7 @@ def image_input(key, allow_camera=False, hint="Upload foto pesawat (JPG/PNG)."):
     f = (st.camera_input("Ambil foto", key=f"{key}_cam") if src == "Kamera"
          else st.file_uploader("Upload foto pesawat", type=["jpg", "jpeg", "png", "bmp", "webp"], key=f"{key}_up"))
     if f is None:
-        st.info(hint)
+        st.caption(hint)
         return None, None
     return Image.open(f), f"{src.lower()}:{getattr(f, 'file_id', None) or f.name}"
 
@@ -770,6 +1290,11 @@ def predict_probs(keys, x):
 # Tab 1: Prediksi
 # =====================================================================
 with tab_pred:
+    st.markdown(
+        '<div class="route"><div class="st"><i>1</i><div>Pilih foto<small>Upload, kamera, atau contoh</small></div></div>'
+        '<div class="ln"></div><div class="st"><i>2</i><div>Tiket hasil<small>Jenis, kategori, keyakinan</small></div></div>'
+        '<div class="ln b"></div><div class="st"><i>3</i><div>Alasan model<small>Target lock dan Grad-CAM</small></div></div></div>',
+        unsafe_allow_html=True)
     img, src_id = image_input("pred", allow_camera=True,
                               hint="Upload foto pesawat (JPG/PNG), ambil dari kamera, atau pilih **Contoh dataset**. "
                                    "Tips: pesawat terlihat utuh dan cukup besar di foto.")
@@ -789,6 +1314,7 @@ with tab_pred:
         label, conf = CLASS_NAMES[idx], float(prob[idx])
 
         flight_strip(label, conf, prob, CLASS_NAMES, choice, elapsed)
+        jump_to_ticket()
 
         # log pemantauan (sekali per gambar + model)
         sig = (src_id, choice)
@@ -849,6 +1375,8 @@ with tab_pred:
                                  width="stretch")
             st.caption("Merah = area paling berpengaruh. Model yang baik fokus ke badan, ekor, atau mesin pesawat, "
                        "bukan ke langit atau landasan.")
+    else:
+        fleet_gallery()
 
 # =====================================================================
 # Tab: Log pemantauan
@@ -858,7 +1386,7 @@ with tab_log:
     st.markdown("Setiap prediksi di tab **Prediksi** tercatat di sini, seperti log menara kontrol. "
                 "Log hanya tersimpan selama sesi browser ini.")
     if not log:
-        st.info("Belum ada pesawat terdeteksi. Lakukan prediksi di tab Prediksi.")
+        radar_empty()
     else:
         df_log = pd.DataFrame(log)
         m1, m2, m3, m4, m5 = st.columns(5)
@@ -953,6 +1481,8 @@ with tab_vs:
                                  caption=f"{MODEL_LABELS[k]} → {CLASS_NAMES[i]}", width="stretch")
                     except Exception as e:
                         st.caption(f"Grad-CAM tidak tersedia: {e}")
+    else:
+        model_board()
 
 # =====================================================================
 # Tab: Uji ketahanan kondisi kamera
@@ -1045,6 +1575,8 @@ with tab_rob:
             st.dataframe(pd.DataFrame(summary), hide_index=True, width="stretch")
             st.caption("Lingkaran = tebakan benar, silang = salah. Model yang garisnya turun paling lambat "
                        "adalah yang paling tahan terhadap gangguan tersebut.")
+    else:
+        condition_preview()
 
 # =====================================================================
 # Tab: Evaluasi model (hasil test set)
@@ -1088,10 +1620,10 @@ with tab_cmp:
         cm_long = cm_df.reset_index(names="Aktual").melt(id_vars="Aktual", var_name="Prediksi", value_name="Jumlah")
         base = alt.Chart(cm_long).encode(x=alt.X("Prediksi:N", sort=CLASS_NAMES, axis=alt.Axis(labelAngle=0)),
                                          y=alt.Y("Aktual:N", sort=CLASS_NAMES))
-        atc_chart((base.mark_rect().encode(color=alt.Color("Jumlah:Q", scale=alt.Scale(range=["#f3f4fb", RADAR])))
+        atc_chart((base.mark_rect().encode(color=alt.Color("Jumlah:Q", scale=alt.Scale(range=list(THEME["heat"]))))
                          + base.mark_text(font="Montserrat, sans-serif", fontSize=13).encode(
                              text="Jumlah:Q",
-                             color=alt.condition(alt.datum.Jumlah > 40, alt.value("#ffffff"), alt.value("#0f1b3d")))).properties(height=380),
+                             color=alt.condition(alt.datum.Jumlah > 40, alt.value(THEME["heat_txt"][0]), alt.value(THEME["heat_txt"][1])))).properties(height=380),
                         width="stretch")
 
         for title, fname in [("Kurva training CNN from scratch", "history_cnn_scratch.png"),
@@ -1127,5 +1659,4 @@ with tab_data:
     if (ASSET_DIR / "samples.png").exists():
         st.image(str(ASSET_DIR / "samples.png"), caption="Contoh gambar tiap kelas", width="stretch")
 
-st.divider()
-st.caption("SkyID · Dataset: Aircraft Image Dataset (Mendeley Data, CC BY 4.0) · Final Exam Machine Learning 2026")
+airfield()

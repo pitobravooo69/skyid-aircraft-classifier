@@ -413,12 +413,23 @@ dilihat di kurva training pada [bagian 5](#-kurva-training-accuracy--loss).
 ## 🎨 9. Fitur Web App
 
 ### 🎛️ Tampilan dan Kontrol
-- Tema terang bernuansa tiket pesawat: tanpa sidebar, semua pengaturan ada di **bar kontrol** di bawah header
-  (pilih model, Grad-CAM, target lock, jumlah kelas teratas)
-- Header beranimasi: pesawat terbang di atas globe yang berputar, satelit mengorbit, dan angka akurasi
-  yang menghitung naik
-- Hasil prediksi tampil sebagai **tiket identifikasi** yang keluar seperti dari mesin cetak; nama pesawat
-  muncul huruf demi huruf seperti papan keberangkatan bandara, lalu diberi **cap status** ala stempel paspor
+- **4 tema yang bisa diganti dengan sekali klik** (pojok kanan atas): Langit, Senja, Aurora (gelap), dan Tropis.
+  Warna grafik, target lock, dan ilustrasi header ikut berubah sesuai tema
+- Tanpa sidebar: semua pengaturan ada di **bar kontrol** di bawah header (pilih model, Grad-CAM, target lock,
+  jumlah kelas teratas)
+- **Layar loading** bertema pesawat saat aplikasi pertama dibuka, dan indikator **"Sedang memproses…"** dengan
+  pesawat yang mengorbit setiap kali model sedang menghitung
+- **Animasi transisi**: pesawat menyapu layar saat tema diganti, dan pesawat kecil terbang melintasi panel saat
+  berpindah tab
+- Header beranimasi: pesawat terbang di atas globe yang berputar, satelit mengorbit, dan angka akurasi yang menghitung naik
+- **Galeri armada** di tab Prediksi: 8 kartu pesawat (kategori, peran, F1 ensemble). Klik tombol "Coba" dan hasilnya
+  langsung keluar tanpa perlu mencari foto
+- Isi awal tiap tab: **radar** (Log Pemantauan), **papan skor model** ala papan jadwal bandara (Bandingkan Model), dan
+  **pratinjau 5 gangguan kamera** (Uji Ketahanan)
+- Pemandangan bandara di dasar halaman dengan pesawat yang lepas landas, warnanya mengikuti tema
+- Panduan 3 langkah di tab Prediksi (pilih foto → tiket hasil → alasan model) supaya alur pemakaian mudah dipahami
+- Hasil prediksi tampil sebagai **tiket identifikasi** yang keluar seperti dari mesin cetak; nama pesawat muncul
+  huruf demi huruf seperti papan keberangkatan bandara, lalu diberi **cap status** ala stempel paspor
   (LOCKED / TRACKING / UNCERTAIN)
 
 ### 🔍 Prediksi
@@ -528,8 +539,8 @@ Buka **http://localhost:8501** di browser.
 
 ### Langkah di aplikasi
 ```
-1. Bar kontrol (di bawah header) → pilih model (default: Ensemble) dan atur jumlah kelas teratas
-2. Tab "Prediksi" → upload foto, pilih "Kamera", atau pilih "Contoh dataset"
+1. (Opsional) pilih tema di pojok kanan atas, lalu di bar kontrol pilih model (default: Ensemble) dan jumlah kelas teratas
+2. Tab "Prediksi" → upload foto, pilih "Kamera", atau klik "Coba" di galeri armada
 3. Lihat tiket hasil, target lock, grafik probabilitas, dan heatmap Grad-CAM
    → semua prediksi tercatat di tab "Log Pemantauan"
 4. Tab "Bandingkan Model" → lihat tebakan ketiga model + ensemble untuk satu foto
@@ -598,7 +609,7 @@ skyid-aircraft-classifier/
 │   ├── convnext_tiny.weights.npz   # Bobot ConvNeXt-Tiny (float16)
 │   ├── metadata.json               # Nama kelas, ukuran input, split, jumlah data
 │   └── metrics.json                # Hasil evaluasi test set (dibaca oleh web app)
-├── .streamlit/config.toml          # Tema terang (biru + gradasi)
+├── .streamlit/config.toml          # Tema dasar Streamlit (tema lain diatur di app.py)
 ├── assets/                         # Grafik hasil training & evaluasi
 │   ├── examples/                   # 8 foto contoh (1 per kelas) untuk galeri di web app
 │   ├── class_distribution.png
