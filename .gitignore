@@ -6,3 +6,5 @@ __pycache__/
 data/
 hasil_training*.zip
 .ipynb_checkpoints/
+
+_narasi/

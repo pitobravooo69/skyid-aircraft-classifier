@@ -412,13 +412,22 @@ dilihat di kurva training pada [bagian 5](#-kurva-training-accuracy--loss).
 
 ## 🎨 9. Fitur Web App
 
+### 🎛️ Tampilan dan Kontrol
+- Tema terang bernuansa tiket pesawat: tanpa sidebar, semua pengaturan ada di **bar kontrol** di bawah header
+  (pilih model, Grad-CAM, target lock, jumlah kelas teratas)
+- Header beranimasi: pesawat terbang di atas globe yang berputar, satelit mengorbit, dan angka akurasi
+  yang menghitung naik
+- Hasil prediksi tampil sebagai **tiket identifikasi** yang keluar seperti dari mesin cetak; nama pesawat
+  muncul huruf demi huruf seperti papan keberangkatan bandara, lalu diberi **cap status** ala stempel paspor
+  (LOCKED / TRACKING / UNCERTAIN)
+
 ### 🔍 Prediksi
 - Upload foto (JPG, PNG, BMP, WEBP), **ambil foto langsung dari kamera**, atau pilih dari **8 foto contoh
   dataset** bawaan (berguna saat demo, tanpa perlu mencari foto)
 - **Target lock**: dari heatmap Grad-CAM ConvNeXt-Tiny dibuat kotak bracket ala HUD di area yang paling
   diperhatikan model, dengan label `TARGET LOCK · KELAS · KEYAKINAN`. Area di luar target digelapkan
 - Pilih model: CNN, EfficientNetV2-B0, ConvNeXt-Tiny, atau Ensemble (default)
-- Kartu hasil berisi nama kelas, persentase keyakinan, dan waktu proses
+- Tiket hasil berisi nama kelas, kategori, persentase keyakinan, dan waktu proses
 - Grafik probabilitas **top-k** (3–8 kelas, bisa diatur)
 - **Kategori operasional**: Sipil/Militer beserta peran (jet penumpang, turboprop, tempur, angkut, latih).
   Probabilitas kelas dijumlahkan per kategori, jadi walaupun model ragu antara F16 dan Sukhoi, ia tetap bisa
@@ -519,9 +528,9 @@ Buka **http://localhost:8501** di browser.
 
 ### Langkah di aplikasi
 ```
-1. Sidebar → pilih model (default: Ensemble) dan atur jumlah kelas teratas
+1. Bar kontrol (di bawah header) → pilih model (default: Ensemble) dan atur jumlah kelas teratas
 2. Tab "Prediksi" → upload foto, pilih "Kamera", atau pilih "Contoh dataset"
-3. Lihat flight strip, target lock, grafik probabilitas, dan heatmap Grad-CAM
+3. Lihat tiket hasil, target lock, grafik probabilitas, dan heatmap Grad-CAM
    → semua prediksi tercatat di tab "Log Pemantauan"
 4. Tab "Bandingkan Model" → lihat tebakan ketiga model + ensemble untuk satu foto
 5. Tab "Uji Ketahanan" → geser slider gangguan, atau klik "Jalankan uji 6 tingkat"
@@ -589,7 +598,7 @@ skyid-aircraft-classifier/
 │   ├── convnext_tiny.weights.npz   # Bobot ConvNeXt-Tiny (float16)
 │   ├── metadata.json               # Nama kelas, ukuran input, split, jumlah data
 │   └── metrics.json                # Hasil evaluasi test set (dibaca oleh web app)
-├── .streamlit/config.toml          # Tema gelap radar ATC
+├── .streamlit/config.toml          # Tema terang (biru + gradasi)
 ├── assets/                         # Grafik hasil training & evaluasi
 │   ├── examples/                   # 8 foto contoh (1 per kelas) untuk galeri di web app
 │   ├── class_distribution.png
